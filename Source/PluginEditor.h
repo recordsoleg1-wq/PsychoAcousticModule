@@ -1,68 +1,33 @@
-#include "PluginEditor.h"
-#include "BinaryData.h"
+#pragma once
+#include "PluginProcessor.h"
+#include <juce_gui_extra/juce_gui_extra.h>
 
-PsychoAcousticModuleAudioProcessorEditor::PsychoAcousticModuleAudioProcessorEditor (PsychoAcousticModuleAudioProcessor& p)
-    : AudioProcessorEditor (&p),
-      audioProcessor (p),
-      webView (juce::WebBrowserComponent::Options{}
-                   .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2{}
-                                                .withUserDataFolder (juce::File::getSpecialLocation (juce::File::tempDirectory)))
-                   .withNativeFunction ("setParam", [this] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion)
-                   {
-                       if (args.size() >= 2)
-                       {
-                           auto paramId = args.toString();
-                           float val = static_cast<float> (args);
-                           if (auto* param = audioProcessor.apvts.getParameter (paramId))
-                               param->setValueNotifyingHost (param->convertTo0to1 (val));
-                       }
-                       completion ({});
-                   })
-                   .withResourceProvider ([] (const auto& url) -> std::optional<juce::WebBrowserComponent::Resource>
-                   {
-                       if (url == "/" || url == "/index.html")
-                       {
-                           std::vector<std::byte> bytes (
-                               reinterpret_cast<const std::byte*> (BinaryData::index_html),
-                               reinterpret_cast<const std::byte*> (BinaryData::index_html) + BinaryData::index_htmlSize);
-                           return juce::WebBrowserComponent::Resource { std::move (bytes), "text/html" };
-                       }
-                       return std::nullopt;
-                   })),
-      inputAttach  (*audioProcessor.apvts.getParameter ("inputGain"), inputRelay),
-      voxAttach    (*audioProcessor.apvts.getParameter ("voxSize"), voxRelay),
-      autoAttach   (*audioProcessor.apvts.getParameter ("autoGain"), autoRelay),
-      outputAttach (*audioProcessor.apvts.getParameter ("outputGain"), outputRelay)
+class PsychoAcousticModuleAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                                 private juce::Timer
 {
-    addAndMakeVisible (webView);
-    webView.goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+public:
+    explicit PsychoAcousticModuleAudioProcessorEditor (PsychoAcousticModuleAudioProcessor&);
+    ~PsychoAcousticModuleAudioProcessorEditor() override;
 
-    setSize (1020, 540);
-    setResizable (false, false);
-    startTimerHz (30);
-}
+    void paint (juce::Graphics&) override;
+    void resized() override;
 
-PsychoAcousticModuleAudioProcessorEditor::~PsychoAcousticModuleAudioProcessorEditor()
-{
-    stopTimer();
-}
+private:
+    void timerCallback() override;
 
-void PsychoAcousticModuleAudioProcessorEditor::timerCallback()
-{
-    float inDb  = audioProcessor.inputLevelDb.load();
-    float outDb = audioProcessor.outputLevelDb.load();
+    PsychoAcousticModuleAudioProcessor& audioProcessor;
 
-    juce::String js = "if (window.updateMetersFromCpp) { window.updateMetersFromCpp("
-                      + juce::String (inDb, 2) + ", " + juce::String (outDb, 2) + "); }";
-    webView.evaluateJavascript (js, nullptr);
-}
+    juce::WebSliderRelay inputRelay      { "inputGain" };
+    juce::WebSliderRelay voxRelay        { "voxSize" };
+    juce::WebToggleButtonRelay autoRelay { "autoGain" };
+    juce::WebSliderRelay outputRelay     { "outputGain" };
 
-void PsychoAcousticModuleAudioProcessorEditor::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colour (0xff121316));
-}
+    juce::WebBrowserComponent webView;
 
-void PsychoAcousticModuleAudioProcessorEditor::resized()
-{
-    webView.setBounds (getLocalBounds());
-}
+    juce::WebSliderParameterAttachment inputAttach;
+    juce::WebSliderParameterAttachment voxAttach;
+    juce::WebToggleButtonParameterAttachment autoAttach;
+    juce::WebSliderParameterAttachment outputAttach;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsychoAcousticModuleAudioProcessorEditor)
+};
