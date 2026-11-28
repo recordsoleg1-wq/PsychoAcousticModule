@@ -1,4 +1,4 @@
-name: Build Cross-Platform DAW Plugin
+name: Build El Capitan & Windows Plugin
 
 on:
   push:
@@ -9,15 +9,15 @@ jobs:
   build:
     strategy:
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-13]
     runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Clone JUCE 8
-        run: git clone --branch 8.0.4 --depth 1 https://github.com/juce-framework/JUCE.git
+      - name: Clone JUCE 7.0.12 (El Capitan Compatible)
+        run: git clone --branch 7.0.12 --depth 1 https://github.com
 
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -28,5 +28,5 @@ jobs:
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PsychoAcousticModule-${{ matrix.os }}
+          name: PsychoAcousticModule-ElCapitan-${{ matrix.os }}
           path: build/PsychoAcousticModule_artefacts/Release/
