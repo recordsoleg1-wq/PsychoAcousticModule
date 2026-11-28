@@ -11,7 +11,6 @@ void RackLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wid
 
     if (slider.getName() == "VOX")
     {
-        // Dial tick marks
         g.setColour (juce::Colour (0xffc59b3c).withAlpha (0.75f));
         for (int i = 0; i <= 6; ++i)
         {
@@ -21,13 +20,11 @@ void RackLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wid
             g.drawLine (p1.x, p1.y, p2.x, p2.y, 1.5f);
         }
 
-        // Cream skirt
         g.setColour (juce::Colour (0xffe8dec3));
         g.fillEllipse (centre.x - radius * 0.78f, centre.y - radius * 0.78f, radius * 1.56f, radius * 1.56f);
         g.setColour (juce::Colour (0xff9e8c68));
         g.drawEllipse (centre.x - radius * 0.78f, centre.y - radius * 0.78f, radius * 1.56f, radius * 1.56f, 1.5f);
 
-        // Chicken-head pointer body
         juce::Path pointer;
         pointer.addRoundedRectangle (-5.5f, -radius * 0.95f, 11.0f, radius * 1.75f, 4.0f);
         pointer.applyTransform (juce::AffineTransform::rotation (angle).translated (centre.x, centre.y));
@@ -36,14 +33,12 @@ void RackLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wid
         g.setColour (juce::Colour (0xff8c7a56));
         g.strokePath (pointer, juce::PathStrokeType (1.4f));
 
-        // Black pointer line
         juce::Path beakLine;
         beakLine.addLineSegment (juce::Line<float> (0.0f, -radius * 0.90f, 0.0f, -radius * 0.35f), 2.6f);
         beakLine.applyTransform (juce::AffineTransform::rotation (angle).translated (centre.x, centre.y));
         g.setColour (juce::Colour (0xff18191c));
         g.fillPath (beakLine);
 
-        // Brass center screw
         g.setColour (juce::Colour (0xffc49735));
         g.fillEllipse (centre.x - 10.0f, centre.y - 10.0f, 20.0f, 20.0f);
         g.setColour (juce::Colour (0xff4a3508));
@@ -51,7 +46,6 @@ void RackLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int wid
     }
     else
     {
-        // Gold I/O vintage knob
         g.setColour (juce::Colour (0xff0b0c0e));
         g.fillEllipse (centre.x - radius - 2.0f, centre.y - radius - 2.0f, (radius + 2.0f) * 2.0f, (radius + 2.0f) * 2.0f);
 
@@ -85,16 +79,15 @@ void VUMeterComponent::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff181a14));
     g.drawRoundedRectangle (b.reduced (1.0f), 5.0f, 2.0f);
 
-    // Scale labels
     g.setColour (juce::Colour (0xff1d2405));
     g.setFont (juce::Font (10.5f, juce::Font::bold));
-    const char* marks[] = { "-20", "-10", "-5", "-3", "0", "+3" };
-    for (int i = 0; i < 6; ++i)
+    const std::array<const char*, 6> marks { "-20", "-10", "-5", "-3", "0", "+3" };
+    for (size_t i = 0; i < 6; ++i)
     {
         float xPos = b.getWidth() * (0.14f + i * 0.144f);
         float yPos = (i == 0 || i == 5) ? 18.0f : 12.0f;
         if (i == 5) g.setColour (juce::Colour (0xffb81d13));
-        g.drawText (marks[i], static_cast<int> (xPos - 14), static_cast<int> (yPos), 28, 14, juce::Justification::centred);
+        g.drawText (marks.at (i), static_cast<int> (xPos - 14), static_cast<int> (yPos), 28, 14, juce::Justification::centred);
     }
 
     g.setColour (juce::Colour (0xff1d2405));
@@ -103,7 +96,6 @@ void VUMeterComponent::paint (juce::Graphics& g)
     g.setFont (juce::Font (8.5f, juce::Font::bold));
     g.drawText (title, 0, static_cast<int> (b.getHeight() * 0.65f), getWidth(), 14, juce::Justification::centred);
 
-    // Needle
     float norm = juce::jlimit (0.0f, 1.0f, (currentDb + 24.0f) / 27.0f);
     float angle = juce::degreesToRadians (-42.0f + norm * 84.0f);
     float pivotX = b.getCentreX();
@@ -148,15 +140,15 @@ PsychoAcousticModuleAudioProcessorEditor::PsychoAcousticModuleAudioProcessorEdit
     addAndMakeVisible (autoGainBtn);
     autoAttach = std::make_unique<ButtonAttachment> (audioProcessor.apvts, "autoGain", autoGainBtn);
 
-    const char* slotNames[4] = { "MIC", "GTR", "MOD", "REV" };
-    for (int i = 0; i < 4; ++i)
+    const std::array<const char*, 4> slotNames { "MIC", "GTR", "MOD", "REV" };
+    for (size_t i = 0; i < 4; ++i)
     {
-        slotButtons[i].setButtonText (slotNames[i]);
-        slotButtons[i].setClickingTogglesState (true);
-        slotButtons[i].onClick = [this] { updateButtonStyles(); repaint(); };
-        addAndMakeVisible (slotButtons[i]);
-        slotAttachments[i] = std::make_unique<ButtonAttachment> (
-            audioProcessor.apvts, "slot" + juce::String (i + 1) + "Active", slotButtons[i]);
+        slotButtons.at (i).setButtonText (slotNames.at (i));
+        slotButtons.at (i).setClickingTogglesState (true);
+        slotButtons.at (i).onClick = [this] { updateButtonStyles(); repaint(); };
+        addAndMakeVisible (slotButtons.at (i));
+        slotAttachments.at (i) = std::make_unique<ButtonAttachment> (
+            audioProcessor.apvts, "slot" + juce::String (static_cast<int> (i + 1)) + "Active", slotButtons.at (i));
     }
 
     presetBox.addItem ("01. Init - Clean Rack Bypass", 1);
@@ -227,3 +219,9 @@ void PsychoAcousticModuleAudioProcessorEditor::applyPreset (int index)
         setParam ("voxSize", 82.0f); setParam ("inputGain", 2.0f); setParam ("outputGain", -0.5f); setParam ("autoGain", 1.0f);
         setParam ("slot1Active", 0.0f); setParam ("slot2Active", 1.0f); setParam ("slot3Active", 1.0f); setParam ("slot4Active", 1.0f);
     }
+    updateButtonStyles();
+    repaint();
+}
+
+void PsychoAcousticModuleAudioProcessorEditor::updateButtonStyles()
+{
