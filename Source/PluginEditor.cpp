@@ -196,32 +196,109 @@ PsychoAcousticModuleAudioProcessorEditor::~PsychoAcousticModuleAudioProcessorEdi
     setLookAndFeel (nullptr);
 }
 
-void PsychoAcousticModuleAudioProcessorEditor::applyPreset (int index)
+void PsychoAcousticModuleAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    auto setParam = [this] (const juce::String& id, float rawVal)
-    {
-        if (auto* p = audioProcessor.apvts.getParameter (id))
-            p->setValueNotifyingHost (p->convertTo0to1 (rawVal));
-    };
+    g.fillAll (juce::Colour (0xff0e1013));
 
-    if (index == 1)
+    g.setColour (juce::Colour (0xff14161b));
+    g.fillRect (0, 0, 38, getHeight());
+    g.fillRect (getWidth() - 38, 0, 38, getHeight());
+
+    g.setColour (juce::Colour (0xff060709));
+    for (int y : { 26, getHeight() - 50 })
     {
-        setParam ("voxSize", 35.0f); setParam ("inputGain", 0.0f); setParam ("outputGain", 0.0f); setParam ("autoGain", 0.0f);
-        setParam ("slot1Active", 0.0f); setParam ("slot2Active", 0.0f); setParam ("slot3Active", 0.0f); setParam ("slot4Active", 0.0f);
+        g.fillRoundedRectangle (12.0f, static_cast<float> (y), 14.0f, 24.0f, 7.0f);
+        g.fillRoundedRectangle (static_cast<float> (getWidth() - 26), static_cast<float> (y), 14.0f, 24.0f, 7.0f);
     }
-    else if (index == 2)
+
+    auto face = getLocalBounds().reduced (46, 10).toFloat();
+    g.setColour (juce::Colour (0xff15171c));
+    g.fillRoundedRectangle (face, 6.0f);
+    g.setColour (juce::Colour (0xffc59b3c));
+    g.drawRoundedRectangle (face, 6.0f, 2.0f);
+
+    for (auto pt : { juce::Point<float> (face.getX() + 12, face.getY() + 12),
+                     juce::Point<float> (face.getRight() - 12, face.getY() + 12),
+                     juce::Point<float> (face.getX() + 12, face.getBottom() - 12),
+                     juce::Point<float> (face.getRight() - 12, face.getBottom() - 12) })
     {
-        setParam ("voxSize", 68.0f); setParam ("inputGain", 1.5f); setParam ("outputGain", 0.0f); setParam ("autoGain", 1.0f);
-        setParam ("slot1Active", 1.0f); setParam ("slot2Active", 0.0f); setParam ("slot3Active", 1.0f); setParam ("slot4Active", 1.0f);
+        g.setColour (juce::Colour (0xffd4af37));
+        g.fillEllipse (pt.x - 5.5f, pt.y - 5.5f, 11.0f, 11.0f);
+        g.setColour (juce::Colour (0xff3d2a06));
+        g.drawLine (pt.x - 3.5f, pt.y - 1.5f, pt.x + 3.5f, pt.y + 1.5f, 1.5f);
     }
-    else if (index == 3)
+
+    g.setColour (juce::Colour (0xffe6be5a));
+    g.setFont (juce::Font (16.0f, juce::Font::bold));
+    g.drawText ("PSYCHO ACOUSTIC MODULE", 74, 18, 360, 22, juce::Justification::left);
+
+    g.setColour (juce::Colour (0xff8a94a6));
+    g.setFont (juce::Font (10.5f, juce::Font::bold));
+    g.drawText ("3U ANALOG / DSP HYBRID RACK PROCESSOR  [EL CAPITAN NATIVE]", 440, 18, 526, 22, juce::Justification::right);
+
+    auto lcd = juce::Rectangle<float> (72.0f, 48.0f, static_cast<float> (getWidth() - 144), 106.0f);
+    g.setColour (juce::Colour (0xff09213b));
+    g.fillRoundedRectangle (lcd, 5.0f);
+    g.setColour (juce::Colour (0xff1e62a8));
+    g.drawRoundedRectangle (lcd, 5.0f, 1.5f);
+
+    const std::array<const char*, 4> lcdTitles { "MIC // SLOT 1", "GTR // SLOT 2", "MOD // SLOT 3", "REV // SLOT 4" };
+    float cellW = (lcd.getWidth() - 50.0f) / 4.0f;
+    for (size_t i = 0; i < 4; ++i)
     {
-        setParam ("voxSize", 82.0f); setParam ("inputGain", 2.0f); setParam ("outputGain", -0.5f); setParam ("autoGain", 1.0f);
-        setParam ("slot1Active", 0.0f); setParam ("slot2Active", 1.0f); setParam ("slot3Active", 1.0f); setParam ("slot4Active", 1.0f);
+        bool active = slotButtons.at (i).getToggleState();
+        auto cell = juce::Rectangle<float> (lcd.getX() + 10.0f + i * (cellW + 10.0f), lcd.getY() + 8.0f, cellW, 54.0f);
+        g.setColour (juce::Colour (0xff061628));
+        g.fillRoundedRectangle (cell, 3.0f);
+        g.setColour (active ? juce::Colour (0xff6cc0ff) : juce::Colour (0xff2a5d94));
+        g.drawRoundedRectangle (cell, 3.0f, 1.0f);
+
+        g.setColour (juce::Colour (0xff5caeff));
+        g.setFont (juce::Font (10.0f, juce::Font::bold));
+        g.drawText (lcdTitles.at (i), cell.reduced (8, 4).removeFromTop (14), juce::Justification::left);
+
+        g.setColour (active ? juce::Colour (0xffe3f3ff) : juce::Colour (0xff7eaee0));
+        g.setFont (juce::Font (12.0f, juce::Font::bold));
+        g.drawText (active ? "[ MODULE ACTIVE ]" : "[ EMPTY - BYPASS ]", cell.reduced (8, 4).removeFromBottom (22), juce::Justification::left);
     }
-    updateButtonStyles();
-    repaint();
+
+    g.setColour (juce::Colour (0xffe6be5a));
+    g.setFont (juce::Font (11.5f, juce::Font::bold));
+    g.drawText ("SIGNAL FLOW", 74, 212, 230, 18, juce::Justification::left);
+    g.drawText ("VOX PSYCHO-ACOUSTIC ENGINE", getWidth() - 304, 212, 230, 18, juce::Justification::right);
+
+    g.setColour (juce::Colour (0xff9aa3b2));
+    g.setFont (juce::Font (10.5f));
+    g.drawMultiLineText ("IN -> MIC -> GTR -> MOD -> REV\n-> VOX SIZE STAGE -> AUTO-GAIN -> OUT", 74, 238, 240);
+    g.drawText ("Phase-Safe Stereo Widener", getWidth() - 304, 230, 230, 16, juce::Justification::right);
+    g.drawText ("Dynamic Glue + Psycho EQ Curve", getWidth() - 304, 248, 230, 16, juce::Justification::right);
+
+    g.setColour (juce::Colour (0xffe6be5a));
+    g.setFont (juce::Font (11.0f, juce::Font::bold));
+    g.drawText ("VOX SIZE", getWidth() / 2 - 50, 326, 100, 16, juce::Justification::centred);
+
+    g.drawText ("INPUT", 80, 502, 110, 16, juce::Justification::centred);
+    g.drawText ("OUTPUT", getWidth() - 190, 502, 110, 16, juce::Justification::centred);
 }
 
-void PsychoAcousticModuleAudioProcessorEditor::updateButtonStyles()
+void PsychoAcousticModuleAudioProcessorEditor::resized()
 {
+    int w = getWidth();
+    presetBox.setBounds (84, 120, 260, 24);
+    prevPresetBtn.setBounds (w - 224, 120, 68, 24);
+    nextPresetBtn.setBounds (w - 150, 120, 68, 24);
+
+    int cx = w / 2;
+    slotButtons.at (0).setBounds (cx - 210, 174, 130, 72);
+    slotButtons.at (1).setBounds (cx + 80,  174, 130, 72);
+    slotButtons.at (2).setBounds (cx - 210, 262, 130, 72);
+    slotButtons.at (3).setBounds (cx + 80,  262, 130, 72);
+
+    voxSlider.setBounds (cx - 72, 174, 144, 152);
+
+    inputSlider.setBounds (80, 392, 110, 108);
+    vuIn.setBounds (206, 396, 220, 112);
+    autoGainBtn.setBounds (cx - 76, 424, 152, 52);
+    vuOut.setBounds (w - 426, 396, 220, 112);
+    outputSlider.setBounds (w - 190, 392, 110, 108);
+}
