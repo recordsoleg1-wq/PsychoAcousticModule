@@ -11,8 +11,8 @@ PsychoAcousticModuleAudioProcessorEditor::PsychoAcousticModuleAudioProcessorEdit
                    {
                        if (args.size() >= 2)
                        {
-                           auto paramId = args.toString();
-                           float val = static_cast<float> (args);
+                           auto paramId = args[0].toString();
+                           float val = static_cast<float> (args[1]);
                            if (auto* param = audioProcessor.apvts.getParameter (paramId))
                                param->setValueNotifyingHost (param->convertTo0to1 (val));
                        }
