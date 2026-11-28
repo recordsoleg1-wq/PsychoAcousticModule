@@ -195,6 +195,54 @@ PsychoAcousticModuleAudioProcessorEditor::~PsychoAcousticModuleAudioProcessorEdi
     stopTimer();
     setLookAndFeel (nullptr);
 }
+void PsychoAcousticModuleAudioProcessorEditor::applyPreset (int index)
+{
+    auto setParam = [this] (const juce::String& id, float rawVal)
+    {
+        if (auto* p = audioProcessor.apvts.getParameter (id))
+            p->setValueNotifyingHost (p->convertTo0to1 (rawVal));
+    };
+
+    if (index == 1)
+    {
+        setParam ("voxSize", 35.0f); setParam ("inputGain", 0.0f); setParam ("outputGain", 0.0f); setParam ("autoGain", 0.0f);
+        setParam ("slot1Active", 0.0f); setParam ("slot2Active", 0.0f); setParam ("slot3Active", 0.0f); setParam ("slot4Active", 0.0f);
+    }
+    else if (index == 2)
+    {
+        setParam ("voxSize", 68.0f); setParam ("inputGain", 1.5f); setParam ("outputGain", 0.0f); setParam ("autoGain", 1.0f);
+        setParam ("slot1Active", 1.0f); setParam ("slot2Active", 0.0f); setParam ("slot3Active", 1.0f); setParam ("slot4Active", 1.0f);
+    }
+    else if (index == 3)
+    {
+        setParam ("voxSize", 82.0f); setParam ("inputGain", 2.0f); setParam ("outputGain", -0.5f); setParam ("autoGain", 1.0f);
+        setParam ("slot1Active", 0.0f); setParam ("slot2Active", 1.0f); setParam ("slot3Active", 1.0f); setParam ("slot4Active", 1.0f);
+    }
+    updateButtonStyles();
+    repaint();
+}
+
+void PsychoAcousticModuleAudioProcessorEditor::updateButtonStyles()
+{
+    for (size_t i = 0; i < 4; ++i)
+    {
+        slotButtons.at (i).setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1a1d24));
+        slotButtons.at (i).setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff232b18));
+        slotButtons.at (i).setColour (juce::TextButton::textColourOffId, juce::Colour (0xffe6be5a));
+        slotButtons.at (i).setColour (juce::TextButton::textColourOnId, juce::Colour (0xffc6e832));
+    }
+
+    autoGainBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1c2028));
+    autoGainBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff114b87));
+    autoGainBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffe8edf5));
+    autoGainBtn.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+}
+
+void PsychoAcousticModuleAudioProcessorEditor::timerCallback()
+{
+    vuIn.setLevelDb (audioProcessor.inputLevelDb.load());
+    vuOut.setLevelDb (audioProcessor.outputLevelDb.load());
+}
 
 void PsychoAcousticModuleAudioProcessorEditor::paint (juce::Graphics& g)
 {
