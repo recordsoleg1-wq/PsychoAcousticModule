@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PSYCHO ACOUSTIC MODULE — 3U Hybrid Rack Processor</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 35%, #1d2026 0%, #0b0c0e 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #e2e6ec;
+    padding: 20px;
+  }
+
+  /* 3U RACK CHASSIS */
+  .rack-unit {
+    width: 1120px;
+    max-width: 100%;
+    background:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.015) 0px,
+        rgba(255, 255, 255, 0.015) 1px,
+        transparent 1px,
+        transparent 3px
+      ),
+      linear-gradient(180deg, #1b1d22 0%, #121418 50%, #0e1013 100%);
+    border-radius: 10px;
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, 0.85),
+      0 0 0 1px #08090b,
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    display: flex;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* RACK EARS */
+  .rack-ear {
+    width: 44px;
+    background: linear-gradient(90deg, #0d0e11 0%, #17191e 50%, #0e1013 100%);
+    border-right: 1px solid #08090b;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 18px 0;
+    flex-shrink: 0;
+  }
+
+  .rack-ear.right {
+    border-right: none;
+    border-left: 1px solid #08090b;
+  }
+
+  .rack-slot-hole {
+    width: 14px;
+    height: 24px;
+    border-radius: 7px;
+    background: #060709;
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.9),
+      0 1px 0 rgba(255, 255, 255, 0.07);
+    border: 1px solid #1e2128;
+  }
+
+  /* GOLD OUTER FACEPLATE BORDER */
+  .faceplate {
+    flex: 1;
+    margin: 10px;
+    border: 2px solid #c59b3c;
+    border-radius: 6px;
+    padding: 16px 26px 22px 26px;
+    position: relative;
+    box-shadow:
+      inset 0 0 25px rgba(0, 0, 0, 0.7),
+      0 0 12px rgba(197, 155, 60, 0.15);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* CORNER SCREWS */
+  .screw {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #f5d683, #9e7523 70%, #5c410d 100%);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+    z-index: 5;
+  }
+  .screw::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    left: 2px;
+    width: 8px;
+    height: 1.5px;
+    background: #3d2a06;
+    transform: rotate(-32deg);
+  }
+  .screw.tl { top: 8px; left: 8px; }
+  .screw.tr { top: 8px; right: 8px; }
+  .screw.bl { bottom: 8px; left: 8px; }
+  .screw.br { bottom: 8px; right: 8px; }
+
+  /* HEADER */
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 14px;
+  }
+
+  .brand-title {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 3.5px;
+    color: #e6be5a;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+
+  .brand-sub {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 2.2px;
+    color: #8a94a6;
+  }
+
+  /* BLUE LCD DISPLAY + PRESET BAR */
+  .lcd-bezel {
+    background: linear-gradient(180deg, #090b0e 0%, #151921 100%);
+    border: 1.5px solid #3c4657;
+    border-radius: 6px;
+    padding: 6px;
+    box-shadow:
+      inset 0 3px 10px rgba(0, 0, 0, 0.95),
+      0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .lcd-screen {
+    background: linear-gradient(180deg, #0b2b4c 0%, #09213b 55%, #07192e 100%);
+    border: 1px solid #1e62a8;
+    border-radius: 4px;
+    padding: 10px 12px 8px 12px;
+    box-shadow:
+      inset 0 0 24px rgba(18, 122, 224, 0.35),
+      0 0 12px rgba(24, 130, 235, 0.15);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .lcd-slots-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+
+  .lcd-cell {
+    background: rgba(6, 22, 40, 0.65);
+    border: 1px solid rgba(74, 158, 255, 0.28);
+    border-radius: 3px;
+    padding: 7px 10px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .lcd-cell:hover {
+    border-color: rgba(115, 185, 255, 0.65);
+    background: rgba(11, 36, 64, 0.8);
+  }
+
+  .lcd-cell.active {
+    border-color: #6cc0ff;
+    box-shadow: inset 0 0 10px rgba(72, 168, 255, 0.22);
+  }
+
+  .lcd-cell-top {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+    color: #5caeff;
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .lcd-cell-status {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #93c8ff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lcd-cell.active .lcd-cell-status {
+    color: #e3f3ff;
+    text-shadow: 0 0 6px rgba(110, 195, 255, 0.6);
+  }
+
+  /* PRESET BAR AT BOTTOM OF BLUE LCD */
+  .lcd-preset-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid rgba(74, 158, 255, 0.25);
+    padding-top: 6px;
+    gap: 12px;
+  }
+
+  .preset-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 11px;
+    color: #6ab6ff;
+  }
+
+  .preset-badge {
+    background: rgba(34, 118, 204, 0.35);
+    border: 1px solid rgba(94, 174, 255, 0.45);
+    color: #bce0ff;
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+
+  .preset-select {
+    background: rgba(5, 19, 36, 0.85);
+    border: 1px solid rgba(82, 164, 248, 0.45);
+    color: #dff0ff;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+    min-width: 230px;
+  }
+
+  .preset-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .lcd-btn {
+    background: rgba(14, 54, 96, 0.75);
+    border: 1px solid rgba(92, 174, 255, 0.5);
+    color: #cbe7ff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 4px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .lcd-btn:hover {
+    background: rgba(28, 92, 158, 0.9);
+    border-color: #8cc9ff;
+    color: #ffffff;
+  }
+
+  .lcd-btn.save-trigger {
+    background: rgba(24, 96, 168, 0.85);
+    border-color: #7cc0ff;
+    box-shadow: 0 0 8px rgba(64, 160, 255, 0.25);
+  }
+
+  /* MIDDLE SECTION: SIGNAL FLOW + 4 OBLONG BUTTONS & VOX KNOB + PSYCHO ENGINE */
+  .middle-section {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 22px;
+    padding: 4px 6px;
+  }
+
+  /* SIDE INFO BLOCKS */
+  .side-info {
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 12px 4px;
+  }
+
+  .side-info.right {
+    text-align: right;
+  }
+
+  .side-info-title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: #e6be5a;
+    margin-bottom: 6px;
+  }
+
+  .side-info-line {
+    font-size: 11px;
+    line-height: 1.55;
+    color: #9aa3b2;
+    letter-spacing: 0.4px;
+  }
+
+  /* CENTER CLUSTER: 4 OBLONG GOLD-FRAMED BUTTONS + CENTRAL VOX KNOB */
+  .center-cluster {
+    position: relative;
+    width: 410px;
+    height: 196px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 14px;
+  }
+
+  .slot-btn {
+    background: linear-gradient(180deg, #20232a 0%, #14161b 100%);
+    border: 2px solid #c59b3c;
+    border-radius: 8px;
+    padding: 12px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.16s ease;
+    box-shadow:
+      0 6px 14px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .slot-btn:hover {
+    background: linear-gradient(180deg, #262a33 0%, #181b21 100%);
+  }
+
+  .slot-btn:active {
+    transform: translateY(1px);
+  }
+
+  /* Left buttons align text left, right buttons align text right so center stays clean for VOX knob */
+  .slot-btn.tl, .slot-btn.bl {
+    align-items: flex-start;
+    padding-right: 78px;
+  }
+
+  .slot-btn.tr, .slot-btn.br {
+    align-items: flex-end;
+    padding-left: 78px;
+  }
+
+  /* MOTOROLA YELLOW-GREEN CONTOUR GLOW WHEN ACTIVE */
+  .slot-btn.active {
+    border-color: #c6e832;
+    box-shadow:
+      0 0 14px rgba(198, 232, 50, 0.75),
+      inset 0 0 8px rgba(198, 232, 50, 0.35),
+      0 6px 14px rgba(0, 0, 0, 0.65);
+  }
+
+  .slot-btn-name {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #e6be5a;
+    transition: color 0.15s ease;
+  }
+
+  .slot-btn.active .slot-btn-name {
+    color: #d9f74c;
+    text-shadow: 0 0 8px rgba(198, 232, 50, 0.45);
+  }
+
+  .slot-btn-state {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: #7d8696;
+    margin-top: 3px;
+  }
+
+  .slot-btn.active .slot-btn-state {
+    color: #b7dc26;
+  }
+
+  /* CENTRAL CIRCULAR WELL FOR VOX KNOB */
+  .vox-well {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 158px;
+    height: 158px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 45%, #191c22 0%, #0b0c0f 85%);
+    border: 2px solid #c59b3c;
+    box-shadow:
+      0 0 0 6px #121418,
+      0 10px 25px rgba(0, 0, 0, 0.9),
+      inset 0 4px 14px rgba(0, 0, 0, 0.95);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+  }
+
+  .vox-knob-rotator {
+    width: 126px;
+    height: 126px;
+    cursor: ns-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: rotate(-135deg);
+    transition: transform 0.04s linear;
+  }
+
+  .vox-caption {
+    position: absolute;
+    bottom: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    z-index: 12;
+  }
+
+  .vox-label {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2.2px;
+    color: #e6be5a;
+  }
+
+  .vox-readout {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #c6e832;
+    background: #0a0c0e;
+    border: 1px solid #2b323d;
+    padding: 1px 6px;
+    border-radius: 3px;
+  }
+
+  /* BOTTOM SECTION: INPUT + VU LEFT + AUTO-GAIN + VU RIGHT + OUTPUT */
+  .bottom-section {
+    display: grid;
+    grid-template-columns: 140px 1fr 190px 1fr 140px;
+    align-items: center;
+    gap: 18px;
+    margin-top: 8px;
+    padding: 6px 8px 0 8px;
+  }
+
+  /* VINTAGE ROTARY KNOBS (INPUT / OUTPUT) */
+  .io-control {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .vintage-knob {
+    width: 82px;
+    height: 82px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #343944 0%, #16181d 70%, #0c0d10 100%);
+    border: 2px solid #c59b3c;
+    box-shadow:
+      0 8px 18px rgba(0, 0, 0, 0.85),
+      inset 0 2px 4px rgba(255, 255, 255, 0.12);
+    position: relative;
+    cursor: ns-resize;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .vintage-knob-cap {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #272b33, #111317);
+    border: 1px solid rgba(197, 155, 60, 0.45);
+    position: relative;
+    transform: rotate(0deg);
+  }
+
+  .vintage-knob-cap::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: #f0ca6b;
+    box-shadow: 0 0 6px rgba(240, 202, 107, 0.7);
+  }
+
+  .io-label {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #e6be5a;
+  }
+
+  .io-val {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 11px;
+    color: #9aa3b2;
+    margin-top: -4px;
+  }
+
+  /* MOTOROLA RETRO YELLOW-GREEN VU METERS */
+  .vu-meter {
+    height: 92px;
+    background: linear-gradient(180deg, #9db828 0%, #b5d430 45%, #8ea822 100%);
+    border: 2px solid #2b303a;
+    border-radius: 6px;
+    box-shadow:
+      inset 0 0 18px rgba(45, 58, 6, 0.55),
+      inset 0 2px 6px rgba(0, 0, 0, 0.5),
+      0 2px 8px rgba(0, 0, 0, 0.7);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .vu-meter svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* AUTO-GAIN MOTOROLA STYLE BUTTON WITH GOLD FRAME & BLUE GLOW */
+  .autogain-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .autogain-btn {
+    width: 168px;
+    height: 54px;
+    border-radius: 27px;
+    background: linear-gradient(180deg, #272b34 0%, #14161c 55%, #0e1014 100%);
+    border: 2.5px solid #c59b3c;
+    box-shadow:
+      0 7px 16px rgba(0, 0, 0, 0.85),
+      inset 0 2px 3px rgba(255, 255, 255, 0.14),
+      inset 0 -3px 6px rgba(0, 0, 0, 0.8);
+    color: #e8edf5;
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: 0.8px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .autogain-btn:hover {
+    background: linear-gradient(180deg, #2f3440 0%, #191c23 100%);
+  }
+
+  .autogain-btn:active {
+    transform: translateY(1px);
+  }
+
+  /* BLUE ILLUMINATION WHEN ACTIVE */
+  .autogain-btn.active {
+    background: linear-gradient(180deg, #16599c 0%, #0d3a6b 60%, #09294d 100%);
+    border-color: #6cc0ff;
+    color: #ffffff;
+    text-shadow: 0 0 10px rgba(120, 200, 255, 0.9);
+    box-shadow:
+      0 0 18px rgba(46, 152, 255, 0.75),
+      inset 0 0 12px rgba(110, 195, 255, 0.55),
+      0 7px 16px rgba(0, 0, 0, 0.85);
+  }
+
+  .autogain-status {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.8px;
+    color: #7d8696;
+  }
+
+  .autogain-btn.active + .autogain-status {
+    color: #6cc0ff;
+  }
+
+  /* MODALS (3-PLUGIN LOADER & SAVE PRESET DIALOG) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 7, 10, 0.78);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-card {
+    width: 410px;
+    background: linear-gradient(180deg, #1b1e24 0%, #111318 100%);
+    border: 2px solid #c59b3c;
+    border-radius: 8px;
+    padding: 20px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.9);
+  }
+
+  .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(197, 155, 60, 0.3);
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .modal-title {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    color: #e6be5a;
+  }
+
+  .modal-close {
+    background: none;
+    border: none;
+    color: #8a94a6;
+    font-size: 18px;
+    cursor: pointer;
+  }
+
+  .modal-close:hover {
+    color: #ffffff;
+  }
+
+  .plugin-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .plugin-item {
+    background: #161920;
+    border: 1px solid #2e3543;
+    border-radius: 5px;
+    padding: 11px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+
+  .plugin-item:hover {
+    border-color: #c59b3c;
+    background: #1e222b;
+  }
+
+  .plugin-item.selected {
+    border-color: #c6e832;
+    background: rgba(198, 232, 50, 0.08);
+  }
+
+  .plugin-item-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #edf1f7;
+  }
+
+  .plugin-item-fmt {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #e6be5a;
+    background: rgba(197, 155, 60, 0.14);
+    padding: 2px 7px;
+    border-radius: 3px;
+  }
+
+  .modal-footer {
+    margin-top: 14px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .btn-secondary {
+    background: #222630;
+    border: 1px solid #3c4454;
+    color: #cfd6e2;
+    padding: 7px 14px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+
+  .btn-secondary:hover {
+    background: #2b303d;
+  }
+
+  .btn-primary {
+    background: linear-gradient(180deg, #1b6ec2 0%, #114b87 100%);
+    border: 1px solid #6cc0ff;
+    color: #ffffff;
+    padding: 7px 16px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+
+  .preset-input {
+    width: 100%;
+    background: #0d1015;
+    border: 1.5px solid #3b475c;
+    border-radius: 4px;
+    padding: 10px 12px;
+    color: #ffffff;
+    font-size: 13px;
+    outline: none;
+  }
+
+  .preset-input:focus {
+    border-color: #6cc0ff;
+  }
+
+  /* HINT FOOTER */
+  .hint-bar {
+    margin-top: 14px;
+    font-size: 12px;
+    color: #7d8696;
+    text-align: center;
+  }
+  .hint-bar span {
+    color: #c59b3c;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+
+<div class="rack-unit">
+  <!-- LEFT RACK EAR -->
+  <div class="rack-ear left">
+    <div class="rack-slot-hole"></div>
+    <div class="rack-slot-hole"></div>
+  </div>
+
+  <!-- GOLD-FRAMED DARK GRAPHITE FACEPLATE -->
+  <div class="faceplate">
+    <div class="screw tl"></div>
+    <div class="screw tr"></div>
+    <div class="screw bl"></div>
+    <div class="screw br"></div>
+
+    <!-- TOP HEADER -->
+    <div class="header">
+      <div class="brand-title">PSYCHO ACOUSTIC MODULE</div>
+      <div class="brand-sub">3U ANALOG / DSP HYBRID RACK PROCESSOR</div>
+    </div>
+
+    <!-- BLUE LCD DISPLAY WITH 4 SLOTS + PRESET BAR -->
+    <div class="lcd-bezel">
+      <div class="lcd-screen">
+        <div class="lcd-slots-grid">
+          <div class="lcd-cell" id="lcd-0" onclick="openSlotModal(0)" oncontextmenu="event.preventDefault(); openSlotModal(0)">
+            <div class="lcd-cell-top"><span>MIC // SLOT 1</span><span id="lcd-fmt-0">---</span></div>
+            <div class="lcd-cell-status" id="lcd-name-0">[ EMPTY — BYPASS ]</div>
+          </div>
+          <div class="lcd-cell" id="lcd-1" onclick="openSlotModal(1)" oncontextmenu="event.preventDefault(); openSlotModal(1)">
+            <div class="lcd-cell-top"><span>GTR // SLOT 2</span><span id="lcd-fmt-1">---</span></div>
+            <div class="lcd-cell-status" id="lcd-name-1">[ EMPTY — BYPASS ]</div>
+          </div>
+          <div class="lcd-cell" id="lcd-2" onclick="openSlotModal(2)" oncontextmenu="event.preventDefault(); openSlotModal(2)">
+            <div class="lcd-cell-top"><span>MOD // SLOT 3</span><span id="lcd-fmt-2">---</span></div>
+            <div class="lcd-cell-status" id="lcd-name-2">[ EMPTY — BYPASS ]</div>
+          </div>
+          <div class="lcd-cell" id="lcd-3" onclick="openSlotModal(3)" oncontextmenu="event.preventDefault(); openSlotModal(3)">
+            <div class="lcd-cell-top"><span>REV // SLOT 4</span><span id="lcd-fmt-3">---</span></div>
+            <div class="lcd-cell-status" id="lcd-name-3">[ EMPTY — BYPASS ]</div>
+          </div>
+        </div>
+
+        <!-- PRESET BAR AT BOTTOM OF LCD -->
+        <div class="lcd-preset-bar">
+          <div class="preset-left">
+            <span class="preset-badge">PRESET</span>
+            <select class="preset-select" id="presetSelect" onchange="loadSelectedPreset()"></select>
+          </div>
+          <div class="preset-actions">
+            <button class="lcd-btn" onclick="stepPreset(-1)">◀ PREV</button>
+            <button class="lcd-btn" onclick="stepPreset(1)">NEXT ▶</button>
+            <button class="lcd-btn save-trigger" onclick="openPresetModal()">SAVE PRESET...</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MIDDLE ROW: SIGNAL FLOW | 4 OBLONG GOLD BUTTONS + VOX KNOB | VOX ENGINE -->
+    <div class="middle-section">
+      <!-- LEFT TEXT BLOCK -->
+      <div class="side-info">
+        <div class="side-info-title">SIGNAL FLOW</div>
+        <div class="side-info-line">IN → MIC → GTR → MOD → REV</div>
+        <div class="side-info-line">→ VOX SIZE STAGE → AUTO-GAIN → OUT</div>
+      </div>
+
+      <!-- CENTER CLUSTER -->
+      <div class="center-cluster">
+        <!-- SLOT 1: MIC -->
+        <div class="slot-btn tl" id="btn-0" onclick="toggleSlot(0)" oncontextmenu="event.preventDefault(); openSlotModal(0)">
+          <div class="slot-btn-name">MIC</div>
+          <div class="slot-btn-state" id="btn-state-0">BYPASS</div>
+        </div>
+
+        <!-- SLOT 2: GTR -->
+        <div class="slot-btn tr" id="btn-1" onclick="toggleSlot(1)" oncontextmenu="event.preventDefault(); openSlotModal(1)">
+          <div class="slot-btn-name">GTR</div>
+          <div class="slot-btn-state" id="btn-state-1">BYPASS</div>
+        </div>
+
+        <!-- SLOT 3: MOD -->
+        <div class="slot-btn bl" id="btn-2" onclick="toggleSlot(2)" oncontextmenu="event.preventDefault(); openSlotModal(2)">
+          <div class="slot-btn-name">MOD</div>
+          <div class="slot-btn-state" id="btn-state-2">BYPASS</div>
+        </div>
+
+        <!-- SLOT 4: REV -->
+        <div class="slot-btn br" id="btn-3" onclick="toggleSlot(3)" oncontextmenu="event.preventDefault(); openSlotModal(3)">
+          <div class="slot-btn-name">REV</div>
+          <div class="slot-btn-state" id="btn-state-3">BYPASS</div>
+        </div>
+
+        <!-- AUTHENTIC CREAM VOX CHICKEN-HEAD KNOB -->
+        <div class="vox-well">
+          <svg viewBox="0 0 160 160" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none;">
+            <!-- Dial Tick Marks -->
+            <g stroke="#c59b3c" stroke-width="1.5" opacity="0.75">
+              <line x1="80" y1="7" x2="80" y2="14" transform="rotate(-135 80 80)"/>
+              <line x1="80" y1="7" x2="80" y2="13" transform="rotate(-90 80 80)"/>
+              <line x1="80" y1="7" x2="80" y2="13" transform="rotate(-45 80 80)"/>
+              <line x1="80" y1="7" x2="80" y2="15" transform="rotate(0 80 80)"/>
+              <line x1="80" y1="7" x2="80" y2="13" transform="rotate(45 80 80)"/>
+              <line x1="80" y1="7" x2="80" y2="13" transform="rotate(90 80 80)"/>
+              <line x1="80" y1="7" x2="80" y2="14" transform="rotate(135 80 80)"/>
+            </g>
+          </svg>
+
+          <div class="vox-knob-rotator" id="voxKnob">
+            <!-- Authentic VOX Chicken-Head SVG -->
+            <svg width="124" height="124" viewBox="0 0 124 124">
+              <defs>
+                <radialGradient id="voxSkirt" cx="45%" cy="40%" r="55%">
+                  <stop offset="0%" stop-color="#f7eed8"/>
+                  <stop offset="65%" stop-color="#dfd0b0"/>
+                  <stop offset="100%" stop-color="#b5a37e"/>
+                </radialGradient>
+                <linearGradient id="voxBody" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#cfc09f"/>
+                  <stop offset="30%" stop-color="#f8f1e0"/>
+                  <stop offset="65%" stop-color="#ebe0c7"/>
+                  <stop offset="100%" stop-color="#b8a682"/>
+                </linearGradient>
+                <radialGradient id="brassScrew" cx="35%" cy="35%" r="65%">
+                  <stop offset="0%" stop-color="#fae094"/>
+                  <stop offset="60%" stop-color="#c49735"/>
+                  <stop offset="100%" stop-color="#7a5914"/>
+                </radialGradient>
+                <filter id="knobShadow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#000000" flood-opacity="0.75"/>
+                </filter>
+              </defs>
+
+              <g filter="url(#knobShadow)">
+                <!-- Circular Base Skirt -->
+                <circle cx="62" cy="62" r="44" fill="url(#voxSkirt)" stroke="#9e8c68" stroke-width="1.5"/>
+                <circle cx="62" cy="62" r="39" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1"/>
+
+                <!-- Classic VOX Chicken-Head Pointer Silhouette -->
+                <path d="
+                  M 62 11
+                  C 65 11, 67 16, 69 27
+                  L 73 45
+                  C 79 49, 82 55, 82 62
+                  C 82 70, 77 77, 74 82
+                  L 77 101
+                  C 77 105, 71 108, 62 108
+                  C 53 108, 47 105, 47 101
+                  L 50 82
+                  C 47 77, 42 70, 42 62
+                  C 42 55, 45 49, 51 45
+                  L 55 27
+                  C 57 16, 59 11, 62 11 Z"
+                  fill="url(#voxBody)" stroke="#8c7a56" stroke-width="1.3"/>
+
+                <!-- Top Molded Ridge Highlight -->
+                <path d="M 62 15 L 62 43 M 56 83 L 55 103 M 68 83 L 69 103"
+                      stroke="rgba(255,255,255,0.55)" stroke-width="1.2" stroke-linecap="round"/>
+
+                <!-- Black Pointer Line on Beak -->
+                <line x1="62" y1="13" x2="62" y2="38" stroke="#18191c" stroke-width="2.6" stroke-linecap="round"/>
+
+                <!-- Center Recessed Brass Screw -->
+                <circle cx="62" cy="62" r="11" fill="#9c8964" stroke="#786746" stroke-width="1"/>
+                <circle cx="62" cy="62" r="8.5" fill="url(#brassScrew)"/>
+                <line x1="56" y1="62" x2="68" y2="62" stroke="#4a3508" stroke-width="1.8" stroke-linecap="round" transform="rotate(-25 62 62)"/>
+              </g>
+            </svg>
+          </div>
+
+          <div class="vox-caption">
+            <span class="vox-label">VOX SIZE</span>
+            <span class="vox-readout" id="voxReadout">50%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT TEXT BLOCK -->
+      <div class="side-info right">
+        <div class="side-info-title">VOX PSYCHO-ACOUSTIC ENGINE</div>
+        <div class="side-info-line">Phase-Safe Stereo Widener</div>
+        <div class="side-info-line">Dynamic Glue + Psycho EQ Curve</div>
+      </div>
+    </div>
+
+    <!-- BOTTOM SECTION: INPUT | VU IN | AUTO-GAIN | VU OUT | OUTPUT -->
+    <div class="bottom-section">
+      <!-- INPUT KNOB -->
+      <div class="io-control">
+        <div class="vintage-knob" id="inputKnob">
+          <div class="vintage-knob-cap" id="inputCap"></div>
+        </div>
+        <div class="io-label">INPUT</div>
+        <div class="io-val" id="inputVal">+0.0 dB</div>
+      </div>
+
+      <!-- LEFT VU METER -->
+      <div class="vu-meter">
+        <svg viewBox="0 0 260 92">
+          <!-- Scale Arc -->
+          <path d="M 38 66 A 105 105 0 0 1 222 66" fill="none" stroke="#1d2405" stroke-width="1.6"/>
+          <path d="M 168 43 A 105 105 0 0 1 222 66" fill="none" stroke="#b81d13" stroke-width="2.6"/>
+          <!-- Ticks & Numbers -->
+          <g fill="#1d2405" font-family="Arial, sans-serif" font-size="9" font-weight="700" text-anchor="middle">
+            <text x="44" y="55">-20</text>
+            <text x="82" y="40">-10</text>
+            <text x="115" y="33">-5</text>
+            <text x="142" y="31">-3</text>
+            <text x="168" y="33">0</text>
+            <text x="208" y="48" fill="#b81d13">+3</text>
+          </g>
+          <text x="130" y="64" fill="#1d2405" font-family="Georgia, serif" font-size="13" font-weight="700" text-anchor="middle">VU</text>
+          <text x="130" y="75" fill="#1d2405" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" letter-spacing="1" text-anchor="middle">INPUT LEVEL</text>
+          <!-- Animated Needle -->
+          <line id="vuNeedleIn" x1="130" y1="96" x2="130" y2="24" stroke="#181c04" stroke-width="2" stroke-linecap="round" transform="rotate(-14 130 96)"/>
+          <circle cx="130" cy="92" r="9" fill="#1b1e24"/>
+        </svg>
+      </div>
+
+      <!-- AUTO-GAIN BUTTON -->
+      <div class="autogain-wrap">
+        <button class="autogain-btn" id="autoGainBtn" onclick="toggleAutoGain()">Auto-Gain</button>
+        <div class="autogain-status" id="autoGainStatus">OFF</div>
+      </div>
+
+      <!-- RIGHT VU METER -->
+      <div class="vu-meter">
+        <svg viewBox="0 0 260 92">
+          <path d="M 38 66 A 105 105 0 0 1 222 66" fill="none" stroke="#1d2405" stroke-width="1.6"/>
+          <path d="M 168 43 A 105 105 0 0 1 222 66" fill="none" stroke="#b81d13" stroke-width="2.6"/>
+          <g fill="#1d2405" font-family="Arial, sans-serif" font-size="9" font-weight="700" text-anchor="middle">
+            <text x="44" y="55">-20</text>
+            <text x="82" y="40">-10</text>
+            <text x="115" y="33">-5</text>
+            <text x="142" y="31">-3</text>
+            <text x="168" y="33">0</text>
+            <text x="208" y="48" fill="#b81d13">+3</text>
+          </g>
+          <text x="130" y="64" fill="#1d2405" font-family="Georgia, serif" font-size="13" font-weight="700" text-anchor="middle">VU</text>
+          <text x="130" y="75" fill="#1d2405" font-family="Arial, sans-serif" font-size="7.5" font-weight="700" letter-spacing="1" text-anchor="middle">OUTPUT LEVEL</text>
+          <line id="vuNeedleOut" x1="130" y1="96" x2="130" y2="24" stroke="#181c04" stroke-width="2" stroke-linecap="round" transform="rotate(-10 130 96)"/>
+          <circle cx="130" cy="92" r="9" fill="#1b1e24"/>
+        </svg>
+      </div>
+
+      <!-- OUTPUT KNOB -->
+      <div class="io-control">
+        <div class="vintage-knob" id="outputKnob">
+          <div class="vintage-knob-cap" id="outputCap"></div>
+        </div>
+        <div class="io-label">OUTPUT</div>
+        <div class="io-val" id="outputVal">+0.0 dB</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT RACK EAR -->
+  <div class="rack-ear right">
+    <div class="rack-slot-hole"></div>
+    <div class="rack-slot-hole"></div>
+  </div>
+</div>
+
+<div class="hint-bar">
+  <span>Left-Click</span> MIC / GTR / MOD / REV to toggle Bypass &nbsp;•&nbsp;
+  <span>Right-Click</span> (or click LCD slot) to load 1 of 3 plugins &nbsp;•&nbsp;
+  <span>Drag</span> VOX / INPUT / OUTPUT knobs vertically
+</div>
+
+<!-- MODAL 1: 3-PLUGIN LOADER -->
+<div class="modal-backdrop" id="slotModal" onclick="if(event.target===this) closeSlotModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title" id="slotModalTitle">SLOT 1 (MIC) — SELECT PLUGIN</div>
+      <button class="modal-close" onclick="closeSlotModal()">✕</button>
+    </div>
+    <div class="plugin-list" id="pluginListContainer"></div>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="unloadSlotPlugin()">UNLOAD / EMPTY</button>
+      <button class="btn-secondary" onclick="closeSlotModal()">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: SAVE PRESET DIALOG -->
+<div class="modal-backdrop" id="presetModal" onclick="if(event.target===this) closePresetModal()">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div class="modal-title">SAVE RACK PRESET</div>
+      <button class="modal-close" onclick="closePresetModal()">✕</button>
+    </div>
+    <div style="font-size:12px; color:#9aa3b2; margin-bottom:10px;">
+      Enter a name to store current slots, VOX Size, Auto-Gain, and I/O levels:
+    </div>
+    <input type="text" class="preset-input" id="presetNameInput" placeholder="e.g. Wide Lead Vocal Stage" maxlength="34" onkeydown="if(event.key==='Enter') confirmSavePreset()"/>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="closePresetModal()">CANCEL</button>
+      <button class="btn-primary" onclick="confirmSavePreset()">SAVE PRESET</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 3-PLUGIN CATALOG PER SLOT
+  const SLOT_CATALOG = [
+    {
+      label: "MIC // SLOT 1",
+      short: "MIC",
+      plugins: [
+        { name: "Neve 1073 Preamp & EQ", format: "VST3" },
+        { name: "Tube Opto Vocal Comp", format: "AU" },
+        { name: "Air Presence Exciter", format: "VST3" }
+      ]
+    },
+    {
+      label: "GTR // SLOT 2",
+      short: "GTR",
+      plugins: [
+        { name: "AC30 Top Boost Amp", format: "VST3" },
+        { name: "Tape Echo & Drive", format: "AU" },
+        { name: "Analog Chorus Ensemble", format: "VST3" }
+      ]
+    },
+    {
+      label: "MOD // SLOT 3",
+      short: "MOD",
+      plugins: [
+        { name: "Dimension D Spatial", format: "VST3" },
+        { name: "Binaural Micro-Shift", format: "AU" },
+        { name: "Harmonic Phase Sculptor", format: "VST3" }
+      ]
+    },
+    {
+      label: "REV // SLOT 4",
+      short: "REV",
+      plugins: [
+        { name: "Lexicon 480L Gold Hall", format: "VST3" },
+        { name: "EMT 140 Vintage Plate", format: "AU" },
+        { name: "Psycho Early Reflections", format: "VST3" }
+      ]
+    }
+  ];
+
+  // STATE
+  const state = {
+    slots: [
+      { plugin: null, active: false },
+      { plugin: null, active: false },
+      { plugin: null, active: false },
+      { plugin: null, active: false }
+    ],
+    voxSize: 50,
+    inputDb: 0.0,
+    outputDb: 0.0,
+    autoGain: false,
+    editingSlot: 0
+  };
+
+  // BUILT-IN + USER PRESETS
+  const presets = [
+    {
+      name: "01. Init — Clean Rack Bypass",
+      slots: [
+        { plugin: null, active: false },
+        { plugin: null, active: false },
+        { plugin: null, active: false },
+        { plugin: null, active: false }
+      ],
+      voxSize: 50,
+      inputDb: 0.0,
+      outputDb: 0.0,
+      autoGain: false
+    },
+    {
+      name: "02. Wide Vocal Mix Stage",
+      slots: [
+        { plugin: { name: "Neve 1073 Preamp & EQ", format: "VST3" }, active: true },
+        { plugin: null, active: false },
+        { plugin: { name: "Dimension D Spatial", format: "VST3" }, active: true },
+        { plugin: { name: "EMT 140 Vintage Plate", format: "AU" }, active: true }
+      ],
+      voxSize: 68,
+      inputDb: 1.5,
+      outputDb: 0.0,
+      autoGain: true
+    },
+    {
+      name: "03. Huge Stereo Guitar Wall",
+      slots: [
+        { plugin: null, active: false },
+        { plugin: { name: "AC30 Top Boost Amp", format: "VST3" }, active: true },
+        { plugin: { name: "Binaural Micro-Shift", format: "AU" }, active: true },
+        { plugin: { name: "Psycho Early Reflections", format: "VST3" }, active: true }
+      ],
+      voxSize: 82,
+      inputDb: 2.0,
+      outputDb: -0.5,
+      autoGain: true
+    }
+  ];
+
+  function renderUI() {
+    for (let i = 0; i < 4; i++) {
+      const slot = state.slots[i];
+      const btn = document.getElementById(`btn-${i}`);
+      const btnState = document.getElementById(`btn-state-${i}`);
+      const lcdCell = document.getElementById(`lcd-${i}`);
+      const lcdName = document.getElementById(`lcd-name-${i}`);
+      const lcdFmt = document.getElementById(`lcd-fmt-${i}`);
+
+      if (slot.active) {
+        btn.classList.add("active");
+        btnState.textContent = "ACTIVE";
+        lcdCell.classList.add("active");
+      } else {
+        btn.classList.remove("active");
+        btnState.textContent = "BYPASS";
+        lcdCell.classList.remove("active");
+      }
+
+      if (slot.plugin) {
+        lcdName.textContent = slot.plugin.name;
+        lcdFmt.textContent = slot.plugin.format;
+      } else {
+        lcdName.textContent = slot.active ? "[ THRU — ACTIVE ]" : "[ EMPTY — BYPASS ]";
+        lcdFmt.textContent = "---";
+      }
+    }
+
+    // VOX KNOB
+    const voxAngle = -135 + (state.voxSize / 100) * 270;
+    document.getElementById("voxKnob").style.transform = `rotate(${voxAngle}deg)`;
+    document.getElementById("voxReadout").textContent = `${Math.round(state.voxSize)}%`;
+
+    // INPUT / OUTPUT KNOBS
+    const inAngle = (state.inputDb / 12) * 135;
+    document.getElementById("inputCap").style.transform = `rotate(${inAngle}deg)`;
+    document.getElementById("inputVal").textContent = `${state.inputDb >= 0 ? "+" : ""}${state.inputDb.toFixed(1)} dB`;
+
+    const outAngle = (state.outputDb / 12) * 135;
+    document.getElementById("outputCap").style.transform = `rotate(${outAngle}deg)`;
+    document.getElementById("outputVal").textContent = `${state.outputDb >= 0 ? "+" : ""}${state.outputDb.toFixed(1)} dB`;
+
+    // AUTO-GAIN
+    const agBtn = document.getElementById("autoGainBtn");
+    const agStatus = document.getElementById("autoGainStatus");
+    if (state.autoGain) {
+      agBtn.classList.add("active");
+      agStatus.textContent = "ACTIVE";
+    } else {
+      agBtn.classList.remove("active");
+      agStatus.textContent = "OFF";
+    }
+  }
+
+  function toggleSlot(index) {
+    state.slots[index].active = !state.slots[index].active;
+    renderUI();
+  }
+
+  function toggleAutoGain() {
+    state.autoGain = !state.autoGain;
+    renderUI();
+  }
+
+  // 3-PLUGIN LOADER MODAL
+  function openSlotModal(index) {
+    state.editingSlot = index;
+    const cat = SLOT_CATALOG[index];
+    document.getElementById("slotModalTitle").textContent = `${cat.label} — SELECT PLUGIN (MAX 3)`;
+
+    const container = document.getElementById("pluginListContainer");
+    container.innerHTML = "";
+
+    const currentPlugin = state.slots[index].plugin;
+
+    cat.plugins.forEach((pl) => {
+      const item = document.createElement("div");
+      const isSelected = currentPlugin && currentPlugin.name === pl.name;
+      item.className = "plugin-item" + (isSelected ? " selected" : "");
+      item.innerHTML = `
+        <span class="plugin-item-name">${pl.name}</span>
+        <span class="plugin-item-fmt">${pl.format}</span>
+      `;
+      item.onclick = () => {
+        state.slots[index].plugin = { ...pl };
+        state.slots[index].active = true;
+        renderUI();
+        closeSlotModal();
+      };
+      container.appendChild(item);
+    });
+
+    document.getElementById("slotModal").classList.add("open");
+  }
+
+  function unloadSlotPlugin() {
+    const idx = state.editingSlot;
+    state.slots[idx].plugin = null;
+    state.slots[idx].active = false;
+    renderUI();
+    closeSlotModal();
+  }
+
+  function closeSlotModal() {
+    document.getElementById("slotModal").classList.remove("open");
+  }
+
+  // PRESETS MANAGEMENT
+  function refreshPresetDropdown(selectedIndex = 0) {
+    const sel = document.getElementById("presetSelect");
+    sel.innerHTML = "";
+    presets.forEach((p, idx) => {
+      const opt = document.createElement("option");
+      opt.value = idx;
+      opt.textContent = p.name;
+      sel.appendChild(opt);
+    });
+    sel.value = selectedIndex;
+  }
+
+  function loadSelectedPreset() {
+    const idx = parseInt(document.getElementById("presetSelect").value, 10);
+    const p = presets[idx];
+    if (!p) return;
+    state.slots = p.slots.map(s => ({
+      plugin: s.plugin ? { ...s.plugin } : null,
+      active: s.active
+    }));
+    state.voxSize = p.voxSize;
+    state.inputDb = p.inputDb;
+    state.outputDb = p.outputDb;
+    state.autoGain = p.autoGain;
+    renderUI();
+  }
+
+  function stepPreset(delta) {
+    const sel = document.getElementById("presetSelect");
+    let next = parseInt(sel.value, 10) + delta;
+    if (next < 0) next = presets.length - 1;
+    if (next >= presets.length) next = 0;
+    sel.value = next;
+    loadSelectedPreset();
+  }
+
+  function openPresetModal() {
+    const input = document.getElementById("presetNameInput");
+    input.value = "";
+    document.getElementById("presetModal").classList.add("open");
+    setTimeout(() => input.focus(), 50);
+  }
+
+  function closePresetModal() {
+    document.getElementById("presetModal").classList.remove("open");
+  }
+
+  function confirmSavePreset() {
+    const raw = document.getElementById("presetNameInput").value.trim();
+    if (!raw) return;
+    const num = String(presets.length + 1).padStart(2, "0");
+    const newPreset = {
+      name: `${num}. ${raw}`,
+      slots: state.slots.map(s => ({
+        plugin: s.plugin ? { ...s.plugin } : null,
+        active: s.active
+      })),
+      voxSize: state.voxSize,
+      inputDb: state.inputDb,
+      outputDb: state.outputDb,
+      autoGain: state.autoGain
+    };
+    presets.push(newPreset);
+    refreshPresetDropdown(presets.length - 1);
+    closePresetModal();
+  }
+
+  // VERTICAL DRAG FOR KNOBS
+  function attachKnobDrag(elementId, getter, setter, min, max, sensitivity) {
+    const el = document.getElementById(elementId);
+    let dragging = false;
+    let startY = 0;
+    let startVal = 0;
+
+    el.addEventListener("mousedown", (e) => {
+      dragging = true;
+      startY = e.clientY;
+      startVal = getter();
+      e.preventDefault();
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const deltaY = startY - e.clientY;
+      let nextVal = startVal + deltaY * sensitivity;
+      nextVal = Math.max(min, Math.min(max, nextVal));
+      setter(nextVal);
+      renderUI();
+    });
+
+    window.addEventListener("mouseup", () => {
+      dragging = false;
+    });
+  }
+
+  attachKnobDrag("voxKnob", () => state.voxSize, (v) => { state.voxSize = v; }, 0, 100, 0.55);
+  attachKnobDrag("inputKnob", () => state.inputDb, (v) => { state.inputDb = Math.round(v * 2) / 2; }, -12, 12, 0.12);
+  attachKnobDrag("outputKnob", () => state.outputDb, (v) => { state.outputDb = Math.round(v * 2) / 2; }, -12, 12, 0.12);
+
+  // SUBTLE LIVE VU METER BALLISTICS
+  let phase = 0;
+  setInterval(() => {
+    phase += 0.14;
+    const activeCount = state.slots.filter(s => s.active).length;
+    const inBase = -14 + state.inputDb * 1.4 + Math.sin(phase) * 5 + Math.cos(phase * 2.3) * 3;
+    const clampedIn = Math.max(-36, Math.min(28, inBase));
+
+    const voxBoost = (state.voxSize - 50) * 0.12 + activeCount * 2.2;
+    const agComp = state.autoGain ? -voxBoost * 0.85 : 0;
+    const outBase = clampedIn + voxBoost + agComp + state.outputDb * 1.4 + Math.sin(phase - 0.3) * 2;
+    const clampedOut = Math.max(-36, Math.min(28, outBase));
+
+    document.getElementById("vuNeedleIn").setAttribute("transform", `rotate(${clampedIn.toFixed(1)} 130 96)`);
+    document.getElementById("vuNeedleOut").setAttribute("transform", `rotate(${clampedOut.toFixed(1)} 130 96)`);
+  }, 60);
+
+  // INIT
+  refreshPresetDropdown(0);
+  renderUI();
+</script>
+
+</body>
+</html>
