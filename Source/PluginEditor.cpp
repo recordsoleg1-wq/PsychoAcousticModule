@@ -11,8 +11,8 @@ PsychoAcousticModuleAudioProcessorEditor::PsychoAcousticModuleAudioProcessorEdit
                    {
                        if (args.size() >= 2)
                        {
-                           auto paramId = args[0].toString();
-                           float val = static_cast<float> (args[1]);
+                           auto paramId = args.getUnchecked (0).toString();
+                           float val = static_cast<float> (args.getUnchecked (1));
                            if (auto* param = audioProcessor.apvts.getParameter (paramId))
                                param->setValueNotifyingHost (param->convertTo0to1 (val));
                        }
@@ -44,25 +44,18 @@ PsychoAcousticModuleAudioProcessorEditor::PsychoAcousticModuleAudioProcessorEdit
                            if (nIn) nIn.setAttribute('transform', 'rotate(' + mapDbToDeg(inDb).toFixed(1) + ' 130 96)');
                            if (nOut) nOut.setAttribute('transform', 'rotate(' + mapDbToDeg(outDb).toFixed(1) + ' 130 96)');
                        };
-                   )")
-                   .withResourceProvider ([] (const auto& url) -> std::optional<juce::WebBrowserComponent::Resource>
-                   {
-                       if (url == "/" || url == "/index.html")
-                       {
-                           std::vector<std::byte> bytes (
-                               reinterpret_cast<const std::byte*> (BinaryData::index_html),
-                               reinterpret_cast<const std::byte*> (BinaryData::index_html) + BinaryData::index_htmlSize);
-                           return juce::WebBrowserComponent::Resource { std::move (bytes), "text/html" };
-                       }
-                       return std::nullopt;
-                   })),
+                   )")),
       inputAttach  (*audioProcessor.apvts.getParameter ("inputGain"), inputRelay),
       voxAttach    (*audioProcessor.apvts.getParameter ("voxSize"), voxRelay),
       autoAttach   (*audioProcessor.apvts.getParameter ("autoGain"), autoRelay),
       outputAttach (*audioProcessor.apvts.getParameter ("outputGain"), outputRelay)
 {
     addAndMakeVisible (webView);
-    webView.goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+
+    auto tempHtml = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                        .getChildFile ("PsychoAcousticModule_UI.html");
+    tempHtml.replaceWithData (BinaryData::index_html, BinaryData::index_htmlSize);
+    webView.goToURL (juce::URL (tempHtml).toString (false));
 
     setSize (1160, 640);
     setResizable (false, false);
