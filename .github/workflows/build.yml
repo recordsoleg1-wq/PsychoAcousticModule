@@ -1,4 +1,4 @@
-name: Build El Capitan & Windows Plugin
+name: Build El Capitan Plugin
 
 on:
   push:
@@ -7,17 +7,14 @@ on:
 
 jobs:
   build:
-    strategy:
-      matrix:
-        os: [windows-latest, macos-14]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Clone JUCE 7.0.12 (El Capitan Compatible)
-        run: git clone --branch 7.0.12 --depth 1 https://github.com/juce-framework/JUCE.git
+        run: git clone --branch 7.0.12 --depth 1 https://github.com
 
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -28,5 +25,5 @@ jobs:
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PsychoAcousticModule-ElCapitan-${{ matrix.os }}
+          name: PsychoAcousticModule-ElCapitan
           path: build/PsychoAcousticModule_artefacts/Release/
