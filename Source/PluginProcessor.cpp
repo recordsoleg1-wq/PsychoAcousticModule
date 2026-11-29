@@ -5,21 +5,14 @@ PsychoAcousticRackProcessor::PsychoAcousticRackProcessor()
     : AudioProcessor (BusesProperties()
                         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+         apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
 {
-    formatManager.addDefaultFormats();
-
-    auto cacheFile = getPresetsDirectory().getChildFile ("ScannedPluginsCache.xml");
-    if (cacheFile.existsAsFile())
-        if (auto xml = juce::XmlDocument::parse (cacheFile))
-            knownPluginList.recreateFromXml (*xml);
-
-       RackPreset initPreset;
+    RackPreset initPreset;
     initPreset.name = "01. Init — Clean Rack";
     userPresets.add (initPreset);
-    juce::Timer::callAfterDelay (250, [this]() { reloadPresetsFromDisk(); });
-
 }
+
+
 
 PsychoAcousticRackProcessor::~PsychoAcousticRackProcessor()
 {
@@ -246,6 +239,8 @@ void PsychoAcousticRackProcessor::processBlock (juce::AudioBuffer<float>& buffer
 bool PsychoAcousticRackProcessor::loadThirdPartyPlugin (int section, int slot, const juce::PluginDescription& desc)
 {
     if (section < 0 || section >= numSections || slot < 0 || slot >= pluginsPerSection) return false;
+    if (formatManager.getNumFormats() == 0) formatManager.addDefaultFormats();
+
     juce::String errorMsg;
     auto instance = formatManager.createPluginInstance (desc, currentSampleRate, currentBlockSize, errorMsg);
     if (instance == nullptr) return false;
@@ -286,8 +281,11 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
 {
     juce::Timer::callAfterDelay (50, [this, onFinished]()
     {
+        if (formatManager.getNumFormats() == 0) formatManager.addDefaultFormats();
+
         for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
+
             auto* fmt = formatManager.getFormat (i);
             juce::PluginDirectoryScanner dirScanner (knownPluginList, *fmt, fmt->getDefaultLocationsToSearch(), true, juce::File());
             juce::String name;
