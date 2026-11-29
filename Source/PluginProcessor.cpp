@@ -14,7 +14,11 @@ PsychoAcousticRackProcessor::PsychoAcousticRackProcessor()
         if (auto xml = juce::XmlDocument::parse (cacheFile))
             knownPluginList.recreateFromXml (*xml);
 
-    reloadPresetsFromDisk();
+       RackPreset initPreset;
+    initPreset.name = "01. Init — Clean Rack";
+    userPresets.add (initPreset);
+    juce::Timer::callAfterDelay (250, [this]() { reloadPresetsFromDisk(); });
+
 }
 
 PsychoAcousticRackProcessor::~PsychoAcousticRackProcessor()
