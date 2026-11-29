@@ -295,7 +295,7 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
     });
 }
 
-juce::XmlElement PsychoAcousticRackProcessor::createFullStateXml() const
+juce::XmlElement PsychoAcousticRackProcessor::createFullStateXml() 
 {
     juce::XmlElement root ("PSYCHO_ACOUSTIC_RACK_STATE");
     if (auto paramXml = apvts.copyState().createXml()) root.addChildElement (paramXml.release());
