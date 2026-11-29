@@ -92,7 +92,7 @@ private:
     float currentAutoGainLin = 1.0f;
 
     void updateSizeFilters (float sizePercent);
-    juce::XmlElement createFullStateXml() const;
+    juce::XmlElement createFullStateXml();
     void restoreFullStateFromXml (const juce::XmlElement& xml);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsychoAcousticRackProcessor)
