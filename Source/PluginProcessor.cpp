@@ -1,191 +1,241 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-PsychoAcousticModuleAudioProcessor::PsychoAcousticModuleAudioProcessor()
+PsychoAcousticRackProcessor::PsychoAcousticRackProcessor()
     : AudioProcessor (BusesProperties()
-                      .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                      .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                        .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
 {
+    // Регистрируем нативные форматы для OS X El Capitan (AU для Logic Pro, VST для Studio One)
+    formatManager.addDefaultFormats();
+
+    // Загружаем кэш отсканированных плагинов, если он уже есть
+    auto cacheFile = getPresetsDirectory().getChildFile ("ScannedPluginsCache.xml");
+    if (cacheFile.existsAsFile())
+    {
+        if (auto xml = juce::XmlDocument::parse (cacheFile))
+            knownPluginList.recreateFromXml (*xml);
+    }
+
+    reloadPresetsFromDisk();
 }
 
-PsychoAcousticModuleAudioProcessor::~PsychoAcousticModuleAudioProcessor() = default;
+PsychoAcousticRackProcessor::~PsychoAcousticRackProcessor()
+{
+    const juce::ScopedLock sl (pluginLock);
+    for (int s = 0; s < numSections; ++s)
+        for (int p = 0; p < pluginsPerSection; ++p)
+            rack[s][p].instance.reset();
+}
 
-juce::AudioProcessorValueTreeState::ParameterLayout PsychoAcousticModuleAudioProcessor::createParameterLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout PsychoAcousticRackProcessor::createParameterLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
 
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("inputGain", "Input Gain", -24.0f, 24.0f, 0.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("voxSize", "VOX Size", 0.0f, 100.0f, 35.0f));
-    params.push_back (std::make_unique<juce::AudioParameterBool>  ("autoGain", "Auto Gain", false));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("outputGain", "Output Gain", -24.0f, 24.0f, 0.0f));
-
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("slot1Active", "Slot 1 MIC", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("slot2Active", "Slot 2 GTR", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("slot3Active", "Slot 3 MOD", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("slot4Active", "Slot 4 REV", false));
+    // SIZE: 0% (далеко в глубине микса) ... 50% (нейтрально) ... 100% (максимально близко к слушателю)
+    params.push_back (std::make_unique<juce::AudioParameterFloat> ("size", "SIZE", 0.0f, 100.0f, 50.0f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> ("inputDb", "Input Gain", -12.0f, 12.0f, 0.0f));
+    params.push_back (std::make_unique<juce::AudioParameterFloat> ("outputDb", "Output Gain", -12.0f, 12.0f, 0.0f));
+    params.push_back (std::make_unique<juce::AudioParameterBool>  ("autoGain", "Auto-Gain", false));
 
     return { params.begin(), params.end() };
 }
 
-void PsychoAcousticModuleAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void PsychoAcousticRackProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
-    juce::dsp::ProcessSpec spec { sampleRate, static_cast<juce::uint32> (samplesPerBlock), 2 };
+    currentBlockSize = samplesPerBlock;
 
-    sideHpf.coefficients = juce::dsp::IIR::Coefficients<float>::makeHighPass (sampleRate, 135.0f, 0.707f);
-    sideHpf.reset();
+    earlyRefBuffer.setSize (2, (int) (sampleRate * 0.12)); // до 120 мс ранних отражений
+    earlyRefBuffer.clear();
+    earlyRefWritePos = 0;
 
-    allPassL1.coefficients = juce::dsp::IIR::Coefficients<float>::makeAllPass (sampleRate, 680.0f, 0.8f);
-    allPassL2.coefficients = juce::dsp::IIR::Coefficients<float>::makeAllPass (sampleRate, 2400.0f, 0.8f);
-    allPassR1.coefficients = juce::dsp::IIR::Coefficients<float>::makeAllPass (sampleRate, 920.0f, 0.8f);
-    allPassR2.coefficients = juce::dsp::IIR::Coefficients<float>::makeAllPass (sampleRate, 3100.0f, 0.8f);
+    optoEnvelope = 0.0f;
+    autoGainInEnv = 0.001f;
+    autoGainOutEnv = 0.001f;
+    currentAutoGainLin = 1.0f;
 
-    allPassL1.reset(); allPassL2.reset();
-    allPassR1.reset(); allPassR2.reset();
+    distHighShelfL.reset();
+    distHighShelfR.reset();
+    distLowPassL.reset();
+    distLowPassR.reset();
 
-    glueCompressor.prepare (spec);
-    glueCompressor.setAttack (18.0f);
-    glueCompressor.setRelease (140.0f);
-
-    presenceEqL.reset(); presenceEqR.reset();
-    airEqL.reset(); airEqR.reset();
+    const juce::ScopedLock sl (pluginLock);
+    for (int s = 0; s < numSections; ++s)
+    {
+        for (int p = 0; p < pluginsPerSection; ++p)
+        {
+            if (rack[s][p].hasPlugin && rack[s][p].instance != nullptr)
+            {
+                rack[s][p].instance->setPlayConfigDetails (getTotalNumInputChannels(),
+                                                           getTotalNumOutputChannels(),
+                                                           sampleRate, samplesPerBlock);
+                rack[s][p].instance->prepareToPlay (sampleRate, samplesPerBlock);
+            }
+        }
+    }
 }
 
-void PsychoAcousticModuleAudioProcessor::releaseResources() {}
-
-bool PsychoAcousticModuleAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+void PsychoAcousticRackProcessor::releaseResources()
 {
-    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
-        return false;
-    return layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
-        || layouts.getMainInputChannelSet() == juce::AudioChannelSet::mono();
+    const juce::ScopedLock sl (pluginLock);
+    for (int s = 0; s < numSections; ++s)
+        for (int p = 0; p < pluginsPerSection; ++p)
+            if (rack[s][p].instance != nullptr)
+                rack[s][p].instance->releaseResources();
 }
 
-void PsychoAcousticModuleAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+bool PsychoAcousticRackProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+        && layouts.getMainInputChannelSet()  == juce::AudioChannelSet::stereo();
+}
+
+void PsychoAcousticRackProcessor::updateSizeFilters (float sizePercent)
+{
+    // Нормализуем: -1.0 (далеко, 0%) ... 0.0 (центр, 50%) ... +1.0 (близко, 100%)
+    const float norm = (sizePercent - 50.0f) / 50.0f;
+
+    if (norm < 0.0f)
+    {
+        // ОТДАЛЕНИЕ: воздух поглощает высокие частоты + мягкий срез верха
+        const float dist = -norm; // 0..1
+        const float shelfGainDb = -8.5f * dist;
+        const float lpfFreq = 19500.0f - (11500.0f * dist); // от 19.5 кГц до 8 кГц
+
+        auto shelfCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighShelf (
+            currentSampleRate, 3200.0f, 0.707f, juce::Decibels::decibelsToGain (shelfGainDb));
+        auto lpfCoeffs = juce::dsp::IIR::Coefficients<float>::makeLowPass (
+            currentSampleRate, juce::jlimit (4000.0f, 20000.0f, lpfFreq), 0.65f);
+
+        *distHighShelfL.coefficients = *shelfCoeffs;
+        *distHighShelfR.coefficients = *shelfCoeffs;
+        *distLowPassL.coefficients   = *lpfCoeffs;
+        *distLowPassR.coefficients   = *lpfCoeffs;
+    }
+    else
+    {
+        // ПРИБЛИЖЕНИЕ: открываем презенс и «воздух» перед слушателем
+        const float prox = norm; // 0..1
+        const float shelfGainDb = 5.5f * prox;
+
+        auto shelfCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighShelf (
+            currentSampleRate, 4200.0f, 0.72f, juce::Decibels::decibelsToGain (shelfGainDb));
+        auto lpfCoeffs = juce::dsp::IIR::Coefficients<float>::makeLowPass (
+            currentSampleRate, 20000.0f, 0.707f);
+
+        *distHighShelfL.coefficients = *shelfCoeffs;
+        *distHighShelfR.coefficients = *shelfCoeffs;
+        *distLowPassL.coefficients   = *lpfCoeffs;
+        *distLowPassR.coefficients   = *lpfCoeffs;
+    }
+}
+
+void PsychoAcousticRackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
-    if (numSamples == 0) return;
+    const int numChannels = buffer.getNumChannels();
+    if (numSamples == 0 || numChannels < 2) return;
 
-    const float inGainDb  = apvts.getRawParameterValue ("inputGain")->load();
-    const float voxPct    = apvts.getRawParameterValue ("voxSize")->load() / 100.0f;
-    const bool  autoOn    = apvts.getRawParameterValue ("autoGain")->load() > 0.5f;
-    const float outGainDb = apvts.getRawParameterValue ("outputGain")->load();
+    const float inputGainDb  = apvts.getRawParameterValue ("inputDb")->load();
+    const float outputGainDb = apvts.getRawParameterValue ("outputDb")->load();
+    const float sizeVal      = apvts.getRawParameterValue ("size")->load();
+    const bool  autoGainOn   = apvts.getRawParameterValue ("autoGain")->load() > 0.5f;
 
-    const float inLinear  = juce::Decibels::decibelsToGain (inGainDb);
-    const float outLinear = juce::Decibels::decibelsToGain (outGainDb);
+    // 1. INPUT GAIN + замер входного VU
+    buffer.applyGain (juce::Decibels::decibelsToGain (inputGainDb));
 
-    buffer.applyGain (inLinear);
+    float inPeak = buffer.getMagnitude (0, 0, numSamples);
+    float inDb = juce::Decibels::gainToDecibels (inPeak + 1e-6f);
+    vuInputLevelDb.store (juce::jlimit (-20.0f, 3.0f, inDb));
 
-    float sumSqIn = 0.0f;
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    // Огибающая для Auto-Gain до обработки
+    for (int i = 0; i < numSamples; ++i)
     {
-        auto* ptr = buffer.getReadPointer (ch);
-        for (int i = 0; i < numSamples; ++i)
-            sumSqIn += ptr[i] * ptr[i];
+        float s = 0.5f * (std::abs (buffer.getSample (0, i)) + std::abs (buffer.getSample (1, i)));
+        autoGainInEnv = 0.9992f * autoGainInEnv + 0.0008f * s;
     }
-    float rmsIn = std::sqrt (sumSqIn / (numSamples * juce::jmax (1, buffer.getNumChannels())));
-    inputLevelDb.store (juce::Decibels::gainToDecibels (rmsIn, -60.0f));
 
-    glueCompressor.setThreshold (-6.0f - voxPct * 14.0f);
-    glueCompressor.setRatio (1.0f + voxPct * 2.5f);
+    // 2. ЦЕПОЧКА СТОРОННИХ ПЛАГИНОВ: MIC (3) -> GTR (3) -> MOD (3)
+    {
+        const juce::ScopedTryLock stl (pluginLock);
+        if (stl.isLocked())
+        {
+            for (int sec = 0; sec < 3; ++sec)
+            {
+                if (! sectionActive[sec]) continue;
+                for (int slot = 0; slot < pluginsPerSection; ++slot)
+                {
+                    auto& item = rack[sec][slot];
+                    if (item.hasPlugin && ! item.bypassed && item.instance != nullptr)
+                        item.instance->processBlock (buffer, midiMessages);
+                }
+            }
+        }
+    }
 
-    auto presCoeffs = juce::dsp::IIR::Coefficients<float>::makePeakFilter (
-        currentSampleRate, 2800.0f, 0.9f, juce::Decibels::decibelsToGain (voxPct * 3.2f));
-    auto airCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighShelf (
-        currentSampleRate, 10500.0f, 0.707f, juce::Decibels::decibelsToGain (voxPct * 4.0f));
+    // 3. РУЧКА SIZE: БЛИЖЕ / ДАЛЬШЕ В МИКСЕ (строго по глубине, без перекоса панорамы)
+    updateSizeFilters (sizeVal);
+    const float norm = (sizeVal - 50.0f) / 50.0f; // -1 (далеко) ... +1 (близко)
+    const float distAmount = norm < 0.0f ? -norm : 0.0f;
+    const float proxAmount = norm > 0.0f ?  norm : 0.0f;
 
-    *presenceEqL.coefficients = *presCoeffs;
-    *presenceEqR.coefficients = *presCoeffs;
-    *airEqL.coefficients      = *airCoeffs;
-    *airEqR.coefficients      = *airCoeffs;
+    float* left  = buffer.getWritePointer (0);
+    float* right = buffer.getWritePointer (1);
 
-    auto* left  = buffer.getWritePointer (0);
-    auto* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : left;
+    const int delayBufLen = earlyRefBuffer.getNumSamples();
+    const int tap1 = (int) (0.017 * currentSampleRate); // 17 мс
+    const int tap2 = (int) (0.029 * currentSampleRate); // 29 мс
 
-    const float widthBoost = 1.0f + voxPct * 0.85f;
-    const float synthAmt   = voxPct * 0.28f;
+    const float attCoeff = std::exp (-1.0f / (0.012f * (float) currentSampleRate));
+    const float relCoeff = std::exp (-1.0f / (0.140f * (float) currentSampleRate));
 
     for (int i = 0; i < numSamples; ++i)
     {
         float l = left[i];
         float r = right[i];
 
-        float mid  = 0.5f * (l + r);
-        float side = 0.5f * (l - r);
+        // При отдалении (SIZE < 50%): мягкая опто-компрессия усаживает инструмент в микс
+        if (distAmount > 0.001f)
+        {
+            float det = std::max (std::abs (l), std::abs (r));
+            if (det > optoEnvelope)
+                optoEnvelope = attCoeff * optoEnvelope + (1.0f - attCoeff) * det;
+            else
+                optoEnvelope = relCoeff * optoEnvelope + (1.0f - relCoeff) * det;
 
-        float filteredSide = sideHpf.processSample (side);
-        float lowSide      = side - filteredSide;
+            const float thresh = 0.28f - 0.14f * distAmount;
+            float compGain = 1.0f;
+            if (optoEnvelope > thresh)
+            {
+                float over = optoEnvelope / thresh;
+                float ratio = 1.0f + 2.5f * distAmount; // до 3.5:1
+                compGain = std::pow (over, (1.0f / ratio) - 1.0f);
+            }
+            l *= compGain;
+            r *= compGain;
+        }
 
-        float diffL = allPassL2.processSample (allPassL1.processSample (mid));
-        float diffR = allPassR2.processSample (allPassR1.processSample (mid));
-        float pseudoSide = sideHpf.processSample (0.5f * (diffL - diffR));
+        // Частотный контур глубины (срез верха на расстоянии / воздух вблизи)
+        l = distHighShelfL.processSample (l);
+        r = distHighShelfR.processSample (r);
+        l = distLowPassL.processSample (l);
+        r = distLowPassR.processSample (r);
 
-        float newSide = lowSide + (filteredSide * widthBoost) + (pseudoSide * synthAmt);
+        // Ранние отражения при отдалении (естественная перспектива в миксе)
+        if (delayBufLen > tap2 + 4)
+        {
+            earlyRefBuffer.setSample (0, earlyRefWritePos, l);
+            earlyRefBuffer.setSample (1, earlyRefWritePos, r);
 
-        l = mid + newSide;
-        r = mid - newSide;
+            if (distAmount > 0.001f)
+            {
+                int idx1 = (earlyRefWritePos - tap1 + delayBufLen) % delayBufLen;
+                int idx2 = (earlyRefWritePos - tap2 + delayBufLen) % delayBufLen;
+                float erL = 0.6f * earlyRefBuffer.getSample (0, idx1) + 0.4f * earlyRefBuffer.getSample (0, idx2);
+                float erR = 0.6f * earlyRefBuffer.getSample (1, idx1) + 0.4f * earlyRefBuffer.getSample (1, idx2);
 
-        l = airEqL.processSample (presenceEqL.processSample (l));
-        r = airEqR.processSample (presenceEqR.processSample (r));
-
-        left[i]  = l;
-        right[i] = r;
-    }
-
-    juce::dsp::AudioBlock<float> block (buffer);
-    juce::dsp::ProcessContextReplacing<float> context (block);
-    glueCompressor.process (context);
-
-    float sumSqOut = 0.0f;
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-    {
-        auto* ptr = buffer.getReadPointer (ch);
-        for (int i = 0; i < numSamples; ++i)
-            sumSqOut += ptr[i] * ptr[i];
-    }
-    float rmsOut = std::sqrt (sumSqOut / (numSamples * juce::jmax (1, buffer.getNumChannels())));
-
-    envInRms  = 0.92f * envInRms  + 0.08f * juce::jmax (rmsIn, 1e-5f);
-    envOutRms = 0.92f * envOutRms + 0.08f * juce::jmax (rmsOut, 1e-5f);
-
-    float targetComp = autoOn ? juce::jlimit (0.25f, 4.0f, envInRms / envOutRms) : 1.0f;
-    smoothedAutoGain = 0.90f * smoothedAutoGain + 0.10f * targetComp;
-
-    buffer.applyGain (smoothedAutoGain * outLinear);
-
-    float finalSq = 0.0f;
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-    {
-        auto* ptr = buffer.getReadPointer (ch);
-        for (int i = 0; i < numSamples; ++i)
-            finalSq += ptr[i] * ptr[i];
-    }
-    float rmsFinal = std::sqrt (finalSq / (numSamples * juce::jmax (1, buffer.getNumChannels())));
-    outputLevelDb.store (juce::Decibels::gainToDecibels (rmsFinal, -60.0f));
-}
-
-juce::AudioProcessorEditor* PsychoAcousticModuleAudioProcessor::createEditor()
-{
-    return new PsychoAcousticModuleAudioProcessorEditor (*this);
-}
-
-void PsychoAcousticModuleAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
-{
-    auto state = apvts.copyState();
-    std::unique_ptr<juce::XmlElement> xml (state.createXml());
-    copyXmlToBinary (*xml, destData);
-}
-
-void PsychoAcousticModuleAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
-{
-    std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
-    if (xmlState != nullptr && xmlState->hasTagName (apvts.state.getType()))
-        apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
-}
-
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
-{
-    return new PsychoAcousticModuleAudioProcessor();
-}
+                const float wet = 0.18f * distAmount;
+                l = l * (1.0f - 0.12f * distAmount) + erL * wet;
