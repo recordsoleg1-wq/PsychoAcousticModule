@@ -586,7 +586,6 @@ void PsychoAcousticRackEditor::paint (juce::Graphics& g)
 
         g.setColour (RackColors::goldBright);
         g.setFont (juce::Font (10.0f, juce::Font::bold));
-Используйте код с осторожностью.
 g.drawText (secNames[i], cell.reduced (8.0f, 4.0f).withHeight (14.0f), juce::Justification::centredLeft);
 juce::String summary;
 for (int p = 0; p < 3; ++p)
