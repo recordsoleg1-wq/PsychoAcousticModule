@@ -52,7 +52,7 @@ void PsychoAcousticRackProcessor::prepareToPlay (double sampleRate, int samplesP
     autoGainInEnv = 0.001f;
     autoGainOutEnv = 0.001f;
     currentAutoGainLin = 1.0f;
-
+ lastProcessedSizeVal = -999.0f;
     distHighShelfL.reset();
     distHighShelfR.reset();
     distLowPassL.reset();
@@ -86,7 +86,7 @@ bool PsychoAcousticRackProcessor::isBusesLayoutSupported (const BusesLayout& lay
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
         && layouts.getMainInputChannelSet()  == juce::AudioChannelSet::stereo();
 }
-
+static float lastProcessedSizeVal = -999.0f;
 void PsychoAcousticRackProcessor::updateSizeFilters (float sizePercent)
 {
     const float norm = (sizePercent - 50.0f) / 50.0f;
@@ -288,36 +288,27 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
 {
     if (! pluginBundle.exists()) return false;
 
-    juce::File binary = pluginBundle.getChildFile ("Contents/MacOS").findChildFiles (juce::File::findFiles, false).getFirst();
-    if (! binary.existsAsFile()) return true;
+    // Все Audio Units (.component) macOS читает безопасно без запуска бинарника
+    if (pluginBundle.hasFileExtension (".component"))
+        return true;
 
+    // Для VST / VST3 проверяем только битую подпись (именно она вызывает SIGKILL в Logic)
     juce::ChildProcess csProc;
     if (csProc.start (juce::StringArray { "/usr/bin/codesign", "-v", pluginBundle.getFullPathName() }))
     {
-        csProc.waitForProcessToFinish (2000);
-        juce::String out = csProc.readAllProcessOutput();
-        if (out.containsIgnoreCase ("invalid signature") || (out.containsIgnoreCase ("code object is not signed at all") == false && csProc.getExitCode() != 0))
+        if (! csProc.waitForProcessToFinish (1500))
         {
-            if (out.containsIgnoreCase ("modified") || out.containsIgnoreCase ("invalid"))
-                return false;
-        }
-    }
-
-    juce::String pyCmd = "import ctypes, sys; ctypes.CDLL(sys.argv[1])";
-    juce::ChildProcess dlProc;
-    if (dlProc.start (juce::StringArray { "/usr/bin/python", "-c", pyCmd, binary.getFullPathName() }))
-    {
-        if (! dlProc.waitForProcessToFinish (4000))
-        {
-            dlProc.kill();
+            csProc.kill();
             return false;
         }
-        if (dlProc.getExitCode() != 0)
+        juce::String out = csProc.readAllProcessOutput();
+        if (out.containsIgnoreCase ("invalid signature") || out.containsIgnoreCase ("code has been modified"))
             return false;
     }
 
     return true;
 }
+
 
 void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> onFinished)
 {
@@ -331,14 +322,9 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
         auto cacheFile     = cacheDir.getChildFile ("ScannedPluginsCache.xml");
         auto blacklistFile = cacheDir.getChildFile ("BlacklistedPlugins.txt");
 
-        if (blacklistFile.existsAsFile())
-        {
-            juce::StringArray lines;
-            blacklistFile.readLines (lines);
-            for (const auto& line : lines)
-                if (line.isNotEmpty())
-                    knownPluginList.addToBlacklist (line);
-        }
+          blacklistFile.deleteFile();
+        knownPluginList.clear();
+
 
         for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
