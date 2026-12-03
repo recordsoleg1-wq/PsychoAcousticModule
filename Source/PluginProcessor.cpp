@@ -205,10 +205,43 @@ void PsychoAcousticRackProcessor::processBlock (juce::AudioBuffer<float>& buffer
             earlyRefWritePos = (earlyRefWritePos + 1) % delayBufLen;
         }
 
+              // 1. МАКСИМУМ (ручка вправо): мягкая glue-компрессия + ламповая округлость + дорогая ширина без моно-схлопывания
         if (proxAmount > 0.001f)
         {
-            l *= (1.0f + 0.25f * proxAmount);
-            r *= (1.0f + 0.25f * proxAmount);
+            // Чутка скомпрессированный (мягкая опто-подклейка)
+            float det = std::max (std::abs (l), std::abs (r));
+            float coeff = (det > optoEnvelope ? attCoeff : relCoeff);
+            optoEnvelope = coeff * optoEnvelope + (1.0f - coeff) * det;
+            const float thresh = 0.35f - 0.14f * proxAmount;
+            if (optoEnvelope > thresh)
+            {
+                float glueGain = std::pow (optoEnvelope / thresh, (1.0f / (1.0f + 1.35f * proxAmount)) - 1.0f);
+                l *= glueGain;
+                r *= glueGain;
+            }
+
+            // Округлый, тёплый аналоговый окрас (мягкая сатурация + лёгкая 2-я гармоника)
+            const float drive = 1.0f + 1.25f * proxAmount;
+            const float normFactor = 1.0f / std::tanh (drive);
+            l = std::tanh (l * drive + 0.035f * proxAmount * l * l) * normFactor;
+            r = std::tanh (r * drive + 0.035f * proxAmount * r * r) * normFactor;
+
+            // Широкая стерео-база через чистую Mid/Side матрицу (при сложении в моно Side вычитается в ноль!)
+            float mid  = 0.5f * (l + r);
+            float side = 0.5f * (l - r);
+            side *= (1.0f + 0.45f * proxAmount);
+            l = (mid + side) * (1.0f + 0.16f * proxAmount);
+            r = (mid - side) * (1.0f + 0.16f * proxAmount);
+        }
+
+        // 2. МИНИМУМ (ручка влево): психоакустическое сужение стерео-образа при удалении источника
+        if (distAmount > 0.001f)
+        {
+            float mid  = 0.5f * (l + r);
+            float side = 0.5f * (l - r);
+            side *= (1.0f - 0.55f * distAmount);
+            l = mid + side;
+            r = mid - side;
         }
 
         left[i]  = l;
@@ -332,29 +365,32 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
         knownPluginList.clear();
 
 
-        for (int i = 0; i < formatManager.getNumFormats(); ++i)
+              for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
             auto* fmt = formatManager.getFormat (i);
-            auto filesToScan = fmt->searchPathsForPlugins (fmt->getDefaultLocationsToSearch(), true, false);
+            juce::PluginDirectoryScanner dirScanner (knownPluginList, *fmt, fmt->getDefaultLocationsToSearch(), true, juce::File());
 
-            for (const auto& filePath : filesToScan)
+            while (true)
             {
-                if (knownPluginList.getBlacklistedFiles().contains (filePath))
-                    continue;
+                juce::String nextFile = dirScanner.getNextPluginFileThatWillBeScanned();
+                if (nextFile.isEmpty())
+                    break;
 
-                juce::File pluginFile (filePath);
-
-                if (! isPluginFileSafeToLoadInProcess (pluginFile))
+                if (! isPluginFileSafeToLoadInProcess (juce::File (nextFile)))
                 {
-                    knownPluginList.addToBlacklist (filePath);
-                    blacklistFile.appendText (filePath + "\n");
+                    knownPluginList.addToBlacklist (nextFile);
+                    blacklistFile.appendText (nextFile + "\n");
+                    juce::String dummy;
+                    dirScanner.scanNextFile (false, dummy);
                     continue;
                 }
 
-                juce::OwnedArray<juce::PluginDescription> found;
-                knownPluginList.scanAndAddFile (filePath, true, found, *fmt);
+                juce::String name;
+                if (! dirScanner.scanNextFile (true, name))
+                    break;
             }
         }
+
 
         if (auto xml = knownPluginList.createXml())
             xml->writeTo (cacheFile);
