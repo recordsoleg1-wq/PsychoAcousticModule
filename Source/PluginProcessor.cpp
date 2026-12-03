@@ -373,7 +373,7 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
 }
 
 
-}
+
 
 juce::XmlElement PsychoAcousticRackProcessor::createFullStateXml() 
 {
