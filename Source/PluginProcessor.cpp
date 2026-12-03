@@ -10,6 +10,13 @@ PsychoAcousticRackProcessor::PsychoAcousticRackProcessor()
     RackPreset initPreset;
     initPreset.name = "01. Init — Clean Rack";
     userPresets.add (initPreset);
+     
+    auto cacheFile = getPresetsDirectory().getChildFile ("ScannedPluginsCache.xml");
+    if (cacheFile.existsAsFile())
+        if (auto xml = juce::XmlDocument::parse (cacheFile))
+            knownPluginList.recreateFromXml (*xml);
+
+
 }
 
 
@@ -277,24 +284,95 @@ void PsychoAcousticRackProcessor::setSectionActive (int section, bool shouldBeAc
     if (section >= 0 && section < numSections) sectionActive[section] = shouldBeActive;
 }
 
+static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
+{
+    if (! pluginBundle.exists()) return false;
+
+    juce::File binary = pluginBundle.getChildFile ("Contents/MacOS").findChildFiles (juce::File::findFiles, false).getFirst();
+    if (! binary.existsAsFile()) return true;
+
+    juce::ChildProcess csProc;
+    if (csProc.start (juce::StringArray { "/usr/bin/codesign", "-v", pluginBundle.getFullPathName() }))
+    {
+        csProc.waitForProcessToFinish (2000);
+        juce::String out = csProc.readAllProcessOutput();
+        if (out.containsIgnoreCase ("invalid signature") || (out.containsIgnoreCase ("code object is not signed at all") == false && csProc.getExitCode() != 0))
+        {
+            if (out.containsIgnoreCase ("modified") || out.containsIgnoreCase ("invalid"))
+                return false;
+        }
+    }
+
+    juce::String pyCmd = "import ctypes, sys; ctypes.CDLL(sys.argv[1])";
+    juce::ChildProcess dlProc;
+    if (dlProc.start (juce::StringArray { "/usr/bin/python", "-c", pyCmd, binary.getFullPathName() }))
+    {
+        if (! dlProc.waitForProcessToFinish (4000))
+        {
+            dlProc.kill();
+            return false;
+        }
+        if (dlProc.getExitCode() != 0)
+            return false;
+    }
+
+    return true;
+}
+
 void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> onFinished)
 {
     juce::Timer::callAfterDelay (50, [this, onFinished]()
     {
-        if (formatManager.getNumFormats() == 0) formatManager.addDefaultFormats();
+        if (formatManager.getNumFormats() == 0)
+            formatManager.addDefaultFormats();
+
+        auto cacheDir = getPresetsDirectory();
+        cacheDir.createDirectory();
+        auto cacheFile     = cacheDir.getChildFile ("ScannedPluginsCache.xml");
+        auto blacklistFile = cacheDir.getChildFile ("BlacklistedPlugins.txt");
+
+        if (blacklistFile.existsAsFile())
+        {
+            juce::StringArray lines;
+            blacklistFile.readLines (lines);
+            for (const auto& line : lines)
+                if (line.isNotEmpty())
+                    knownPluginList.addToBlacklist (line);
+        }
 
         for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
-
             auto* fmt = formatManager.getFormat (i);
-            juce::PluginDirectoryScanner dirScanner (knownPluginList, *fmt, fmt->getDefaultLocationsToSearch(), true, juce::File());
-            juce::String name;
-            while (dirScanner.scanNextFile (true, name)) {}
+            auto filesToScan = fmt->searchPathsForPlugins (fmt->getDefaultLocationsToSearch(), true, false);
+
+            for (const auto& filePath : filesToScan)
+            {
+                if (knownPluginList.getBlacklistedFiles().contains (filePath))
+                    continue;
+
+                juce::File pluginFile (filePath);
+
+                if (! isPluginFileSafeToLoadInProcess (pluginFile))
+                {
+                    knownPluginList.addToBlacklist (filePath);
+                    blacklistFile.appendText (filePath + "\n");
+                    continue;
+                }
+
+                juce::OwnedArray<juce::PluginDescription> found;
+                knownPluginList.scanAndAddFile (filePath, true, found, *fmt);
+            }
         }
-        auto cacheFile = getPresetsDirectory().getChildFile ("ScannedPluginsCache.xml");
-        if (auto xml = knownPluginList.createXml()) xml->writeTo (cacheFile);
-        if (onFinished) onFinished();
+
+        if (auto xml = knownPluginList.createXml())
+            xml->writeTo (cacheFile);
+
+        if (onFinished)
+            onFinished();
     });
+}
+
+
 }
 
 juce::XmlElement PsychoAcousticRackProcessor::createFullStateXml() 
