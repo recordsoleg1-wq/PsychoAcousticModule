@@ -1,11 +1,14 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+static float lastProcessedSizeVal = -999.0f;
+
 PsychoAcousticRackProcessor::PsychoAcousticRackProcessor()
     : AudioProcessor (BusesProperties()
                         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-         apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+      apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+
 {
     RackPreset initPreset;
     initPreset.name = "01. Init — Clean Rack";
@@ -86,10 +89,13 @@ bool PsychoAcousticRackProcessor::isBusesLayoutSupported (const BusesLayout& lay
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
         && layouts.getMainInputChannelSet()  == juce::AudioChannelSet::stereo();
 }
-static float lastProcessedSizeVal = -999.0f;
+
 void PsychoAcousticRackProcessor::updateSizeFilters (float sizePercent)
 {
-    const float norm = (sizePercent - 50.0f) / 50.0f;
+     if (std::abs (sizePercent - lastProcessedSizeVal) < 0.01f)
+        return;
+
+    lastProcessedSizeVal = sizePercent;const float norm = (sizePercent - 50.0f) / 50.0f;
     if (norm < 0.0f)
     {
         const float dist = -norm;
