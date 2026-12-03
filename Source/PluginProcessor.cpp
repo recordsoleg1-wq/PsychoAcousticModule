@@ -9,7 +9,7 @@ PsychoAcousticRackProcessor::PsychoAcousticRackProcessor()
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
 
-{
+{formatManager.addDefaultFormats();
     RackPreset initPreset;
     initPreset.name = "01. Init — Clean Rack";
     userPresets.add (initPreset);
@@ -344,8 +344,11 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
 
 void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> onFinished)
 {
-    std::thread ([this, onFinished]()
+    juce::MessageManager::callAsync ([this, onFinished]()
     {
+        if (formatManager.getNumFormats() == 0)
+            formatManager.addDefaultFormats();
+
         auto cacheDir      = getPresetsDirectory();
         cacheDir.createDirectory();
         auto cacheFile     = cacheDir.getChildFile ("ScannedPluginsCache.xml");
@@ -358,7 +361,15 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
         {
             auto* fmt = formatManager.getFormat (i);
 
-            // Явно задаём все стандартные папки macOS (если формат не AU)
+            if (fmt->getName().containsIgnoreCase ("AudioUnit"))
+            {
+                juce::OwnedArray<juce::PluginDescription> auFound;
+                fmt->findAllTypesForFile (auFound, "");
+                for (auto* desc : auFound)
+                    knownPluginList.addType (*desc);
+                continue;
+            }
+
             juce::FileSearchPath searchPaths = fmt->getDefaultLocationsToSearch();
             if (fmt->getName().containsIgnoreCase ("VST3"))
             {
@@ -369,16 +380,6 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
             {
                 searchPaths.add (juce::File ("/Library/Audio/Plug-Ins/VST"));
                 searchPaths.add (juce::File ("~/Library/Audio/Plug-Ins/VST"));
-            }
-
-            // Для Audio Units findAllTypesForFile с пустой строкой сканирует весь системный реестр macOS!
-            if (fmt->getName().containsIgnoreCase ("AudioUnit"))
-            {
-                juce::OwnedArray<juce::PluginDescription> auFound;
-                fmt->findAllTypesForFile (auFound, "");
-                for (auto* desc : auFound)
-                    knownPluginList.addType (*desc);
-                continue;
             }
 
             auto files = fmt->searchPathsForPlugins (searchPaths, true, true);
@@ -399,8 +400,8 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
             xml->writeTo (cacheFile);
 
         if (onFinished)
-            juce::MessageManager::callAsync (onFinished);
-    }).detach();
+            onFinished();
+    });
 }
 
 
