@@ -565,14 +565,32 @@ void PsychoAcousticRackEditor::paint (juce::Graphics& g)
     g.setFont (juce::Font (10.5f, juce::Font::bold));
     g.drawText ("3U ANALOG / DSP HYBRID RACK PROCESSOR", 600, 20, 440, 22, juce::Justification::centredRight);
 
-    auto lcdOuter = juce::Rectangle<float> (80.0f, 48.0f, (float) getWidth() - 160.0f, 122.0f);
-    juce::ColourGradient lcdGrad (RackColors::lcdBgTop, 0.0f, lcdOuter.getY(),
-                                  RackColors::lcdBgBot, 0.0f, lcdOuter.getBottom(), false);
+        auto lcdOuter = juce::Rectangle<float> (80.0f, 48.0f, (float) getWidth() - 160.0f, 122.0f);
+
+    // 1. Внешнее мягкое синее свечение вокруг экрана
+    g.setColour (juce::Colour (0xff2b8cff).withAlpha (0.22f));
+    g.drawRoundedRectangle (lcdOuter.expanded (2.0f), 6.0f, 3.0f);
+
+    // 2. Глубокая радиальная синяя подсветка изнутри (яркий центр + глубокие края)
+    juce::ColourGradient lcdGrad (juce::Colour (0xff1666b8), lcdOuter.getCentreX(), lcdOuter.getCentreY(),
+                                  juce::Colour (0xff061c36), lcdOuter.getX(), lcdOuter.getY(), true);
     g.setGradientFill (lcdGrad);
     g.fillRoundedRectangle (lcdOuter, 5.0f);
 
+    // 3. Внутренняя неоново-синяя окантовка подсветки по периметру LCD
+    g.setColour (juce::Colour (0xff4da6ff).withAlpha (0.42f));
+    g.drawRoundedRectangle (lcdOuter.reduced (1.5f), 4.0f, 2.0f);
+
+    // 4. Лёгкий верхний стеклянный блик экрана
+    juce::ColourGradient glassGrad (juce::Colours::white.withAlpha (0.10f), 0.0f, lcdOuter.getY(),
+                                    juce::Colours::transparentWhite, 0.0f, lcdOuter.getY() + lcdOuter.getHeight() * 0.45f, false);
+    g.setGradientFill (glassGrad);
+    g.fillRoundedRectangle (lcdOuter.reduced (1.0f), 5.0f);
+
+    // 5. Фирменная золотая рамка
     g.setColour (RackColors::goldFrame);
     g.drawRoundedRectangle (lcdOuter, 5.0f, 2.0f);
+
 
     const std::array<juce::String, 4> secNames { "MIC // 3 SLOTS", "GTR // 3 SLOTS", "MOD // 3 SLOTS", "REV // 3 SLOTS" };
     for (int i = 0; i < 4; ++i)
