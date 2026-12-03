@@ -332,29 +332,46 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
         return true;
 
     // Для VST / VST3 проверяем только битую подпись (именно она вызывает SIGKILL в Logic)
-    juce::ChildProcess csProc;
-    if (csProc.start (juce::StringArray { "/usr/bin/codesign", "-v", pluginBundle.getFullPathName() }))
-    {
-        if (! csProc.waitForProcessToFinish (1500))
+           for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
-            csProc.kill();
-            return false;
+            auto* fmt = formatManager.getFormat (i);
+
+            // Явно задаём все стандартные папки macOS (если формат не AU)
+            juce::FileSearchPath searchPaths = fmt->getDefaultLocationsToSearch();
+            if (fmt->getName().containsIgnoreCase ("VST3"))
+            {
+                searchPaths.add (juce::File ("/Library/Audio/Plug-Ins/VST3"));
+                searchPaths.add (juce::File ("~/Library/Audio/Plug-Ins/VST3"));
+            }
+            else if (fmt->getName().containsIgnoreCase ("VST"))
+            {
+                searchPaths.add (juce::File ("/Library/Audio/Plug-Ins/VST"));
+                searchPaths.add (juce::File ("~/Library/Audio/Plug-Ins/VST"));
+            }
+
+            // Для Audio Units findAllTypesForFile с пустой строкой сканирует весь системный реестр macOS!
+            if (fmt->getName().containsIgnoreCase ("AudioUnit"))
+            {
+                juce::OwnedArray<juce::PluginDescription> auFound;
+                fmt->findAllTypesForFile (auFound, "");
+                for (auto* desc : auFound)
+                    knownPluginList.addType (*desc);
+                continue;
+            }
+
+            auto files = fmt->searchPathsForPlugins (searchPaths, true, true);
+            for (const auto& filePath : files)
+            {
+                if (! isPluginFileSafeToLoadInProcess (juce::File (filePath)))
+                {
+                    knownPluginList.addToBlacklist (filePath);
+                    continue;
+                }
+                juce::OwnedArray<juce::PluginDescription> found;
+                knownPluginList.scanAndAddFile (filePath, true, found, *fmt);
+            }
         }
-        juce::String out = csProc.readAllProcessOutput();
-        if (out.containsIgnoreCase ("invalid signature") || out.containsIgnoreCase ("code has been modified"))
-            return false;
-    }
 
-    return true;
-}
-
-
-void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> onFinished)
-{
-    juce::Timer::callAfterDelay (50, [this, onFinished]()
-    {
-        if (formatManager.getNumFormats() == 0)
-            formatManager.addDefaultFormats();
 
         auto cacheDir = getPresetsDirectory();
         cacheDir.createDirectory();
