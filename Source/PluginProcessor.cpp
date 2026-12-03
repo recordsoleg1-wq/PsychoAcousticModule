@@ -402,9 +402,7 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
             juce::MessageManager::callAsync (onFinished);
     }).detach();
 }
-Используйте код с осторожностью.
-Проверь, что сразу после } (бывшая 377-я строка) осталась строка juce::XmlElement PsychoAcousticRackProcessor::createFullStateXml() — и нажимай Commit changes...!
-Замени строки 326–377, нажми Commit changes... и напиши, как пройдёт сборка!
+
 
 
 
