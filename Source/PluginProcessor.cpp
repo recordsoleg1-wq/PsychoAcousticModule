@@ -331,8 +331,30 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
     if (pluginBundle.hasFileExtension (".component"))
         return true;
 
-    // Для VST / VST3 проверяем только битую подпись (именно она вызывает SIGKILL в Logic)
-           for (int i = 0; i < formatManager.getNumFormats(); ++i)
+    // Для VST / VST3 проверяем подпись через codesign (чтобы не словить SIGKILL в Logic)
+    juce::ChildProcess proc;
+    if (proc.start ("/usr/bin/codesign -v \"" + pluginBundle.getFullPathName() + "\""))
+    {
+        proc.waitForProcessToFinish (2000);
+        return proc.getExitCode() == 0;
+    }
+
+    return true;
+}
+
+void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> onFinished)
+{
+    std::thread ([this, onFinished]()
+    {
+        auto cacheDir      = getPresetsDirectory();
+        cacheDir.createDirectory();
+        auto cacheFile     = cacheDir.getChildFile ("ScannedPluginsCache.xml");
+        auto blacklistFile = cacheDir.getChildFile ("BlacklistedPlugins.txt");
+
+        blacklistFile.deleteFile();
+        knownPluginList.clear();
+
+        for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
             auto* fmt = formatManager.getFormat (i);
 
@@ -365,6 +387,7 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
                 if (! isPluginFileSafeToLoadInProcess (juce::File (filePath)))
                 {
                     knownPluginList.addToBlacklist (filePath);
+                    blacklistFile.appendText (filePath + "\n");
                     continue;
                 }
                 juce::OwnedArray<juce::PluginDescription> found;
@@ -372,50 +395,17 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
             }
         }
 
-
-        auto cacheDir = getPresetsDirectory();
-        cacheDir.createDirectory();
-        auto cacheFile     = cacheDir.getChildFile ("ScannedPluginsCache.xml");
-        auto blacklistFile = cacheDir.getChildFile ("BlacklistedPlugins.txt");
-
-          blacklistFile.deleteFile();
-        knownPluginList.clear();
-
-
-              for (int i = 0; i < formatManager.getNumFormats(); ++i)
-        {
-            auto* fmt = formatManager.getFormat (i);
-            juce::PluginDirectoryScanner dirScanner (knownPluginList, *fmt, fmt->getDefaultLocationsToSearch(), true, juce::File());
-
-            while (true)
-            {
-                juce::String nextFile = dirScanner.getNextPluginFileThatWillBeScanned();
-                if (nextFile.isEmpty())
-                    break;
-
-                if (! isPluginFileSafeToLoadInProcess (juce::File (nextFile)))
-                {
-                    knownPluginList.addToBlacklist (nextFile);
-                    blacklistFile.appendText (nextFile + "\n");
-                    juce::String dummy;
-                    dirScanner.scanNextFile (false, dummy);
-                    continue;
-                }
-
-                juce::String name;
-                if (! dirScanner.scanNextFile (true, name))
-                    break;
-            }
-        }
-
-
         if (auto xml = knownPluginList.createXml())
             xml->writeTo (cacheFile);
 
         if (onFinished)
-            onFinished();
-    });
+            juce::MessageManager::callAsync (onFinished);
+    }).detach();
 }
+Используйте код с осторожностью.
+Проверь, что сразу после } (бывшая 377-я строка) осталась строка juce::XmlElement PsychoAcousticRackProcessor::createFullStateXml() — и нажимай Commit changes...!
+Замени строки 326–377, нажми Commit changes... и напиши, как пройдёт сборка!
+
 
 
 
