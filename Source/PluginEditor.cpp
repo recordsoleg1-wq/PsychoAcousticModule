@@ -377,7 +377,7 @@ PsychoAcousticRackEditor::PsychoAcousticRackEditor (PsychoAcousticRackProcessor&
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
     setLookAndFeel (&goldLnf);
-    setSize (1120, 500);
+    
 
     const std::array<juce::String, 4> titles { "MIC", "GTR", "MOD", "REV" };
     for (int i = 0; i < 4; ++i)
@@ -450,7 +450,7 @@ PsychoAcousticRackEditor::PsychoAcousticRackEditor (PsychoAcousticRackProcessor&
         audioProcessor.apvts, "autoGain", autoGainBtn);
 
     startTimerHz (30);
-}
+setSize (1120, 500);}
 
 PsychoAcousticRackEditor::~PsychoAcousticRackEditor()
 {
