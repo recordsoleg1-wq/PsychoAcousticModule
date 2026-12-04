@@ -360,41 +360,42 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
         blacklistFile.deleteFile();
         knownPluginList.clear();
 
+        // Эталонный сканер из официального JUCE AudioPluginHost (PluginDirectoryScanner)
         for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
             auto* fmt = formatManager.getFormat (i);
             juce::FileSearchPath searchPaths = fmt->getDefaultLocationsToSearch();
 
            #if JUCE_MAC
+            auto userHome = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
             if (fmt->getName().containsIgnoreCase ("AudioUnit"))
             {
                 searchPaths.addIfNotAlreadyThere (juce::File ("/Library/Audio/Plug-Ins/Components"));
-                searchPaths.addIfNotAlreadyThere (juce::File ("~/Library/Audio/Plug-Ins/Components"));
+                searchPaths.addIfNotAlreadyThere (userHome.getChildFile ("Library/Audio/Plug-Ins/Components"));
             }
             else if (fmt->getName().containsIgnoreCase ("VST3"))
             {
                 searchPaths.addIfNotAlreadyThere (juce::File ("/Library/Audio/Plug-Ins/VST3"));
-                searchPaths.addIfNotAlreadyThere (juce::File ("~/Library/Audio/Plug-Ins/VST3"));
+                searchPaths.addIfNotAlreadyThere (userHome.getChildFile ("Library/Audio/Plug-Ins/VST3"));
             }
             else if (fmt->getName().containsIgnoreCase ("VST"))
             {
                 searchPaths.addIfNotAlreadyThere (juce::File ("/Library/Audio/Plug-Ins/VST"));
-                searchPaths.addIfNotAlreadyThere (juce::File ("~/Library/Audio/Plug-Ins/VST"));
+                searchPaths.addIfNotAlreadyThere (userHome.getChildFile ("Library/Audio/Plug-Ins/VST"));
             }
            #endif
 
-            auto files = fmt->searchPathsForPlugins (searchPaths, true, true);
-            for (const auto& filePath : files)
-            {
-                if (! isPluginFileSafeToLoadInProcess (juce::File (filePath)))
-                {
-                    knownPluginList.addToBlacklist (filePath);
-                    blacklistFile.appendText (filePath + "\n");
-                    continue;
-                }
+            juce::PluginDirectoryScanner scanner (knownPluginList,
+                                                  *fmt,
+                                                  searchPaths,
+                                                  true,           // рекурсивный поиск по подпапкам
+                                                  blacklistFile,  // файл для проблемных плагинов
+                                                  false);         // не пытаться загружать плагины из чёрного списка
 
-                juce::OwnedArray<juce::PluginDescription> found;
-                knownPluginList.scanAndAddFile (filePath, true, found, *fmt);
+            juce::String pluginBeingScanned;
+            while (scanner.scanNextFile (true, pluginBeingScanned))
+            {
+                // Проходит по всем найденным плагинам данного формата
             }
         }
 
@@ -405,6 +406,7 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
             onFinished();
     });
 }
+
 
 
 
