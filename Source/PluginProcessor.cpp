@@ -331,15 +331,18 @@ static bool isPluginFileSafeToLoadInProcess (const juce::File& pluginBundle)
     if (pluginBundle.hasFileExtension (".component"))
         return true;
 
-    // Для VST / VST3 проверяем подпись через codesign (чтобы не словить SIGKILL в Logic)
-    juce::ChildProcess proc;
-    if (proc.start ("/usr/bin/codesign -v \"" + pluginBundle.getFullPathName() + "\""))
-    {
-        proc.waitForProcessToFinish (2000);
-        return proc.getExitCode() == 0;
-    }
+    // На Windows или вне macOS не блокируем
+   #if ! JUCE_MAC
+    return true;
+   #else
+    // Для VST / VST3 проверяем только наличие самого исполняемого файла внутри бандла,
+    // не отбрасывая плагины без Apple Developer подписи
+    auto macOsDir = pluginBundle.getChildFile ("Contents/MacOS");
+    if (macOsDir.isDirectory())
+        return macOsDir.getNumberOfChildFiles (juce::File::findFiles) > 0;
 
     return true;
+   #endif
 }
 
 void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> onFinished)
@@ -360,27 +363,25 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
         for (int i = 0; i < formatManager.getNumFormats(); ++i)
         {
             auto* fmt = formatManager.getFormat (i);
+            juce::FileSearchPath searchPaths = fmt->getDefaultLocationsToSearch();
 
+           #if JUCE_MAC
             if (fmt->getName().containsIgnoreCase ("AudioUnit"))
             {
-                juce::OwnedArray<juce::PluginDescription> auFound;
-                fmt->findAllTypesForFile (auFound, "");
-                for (auto* desc : auFound)
-                    knownPluginList.addType (*desc);
-                continue;
+                searchPaths.addIfNotAlreadyThere (juce::File ("/Library/Audio/Plug-Ins/Components"));
+                searchPaths.addIfNotAlreadyThere (juce::File ("~/Library/Audio/Plug-Ins/Components"));
             }
-
-            juce::FileSearchPath searchPaths = fmt->getDefaultLocationsToSearch();
-            if (fmt->getName().containsIgnoreCase ("VST3"))
+            else if (fmt->getName().containsIgnoreCase ("VST3"))
             {
-                searchPaths.add (juce::File ("/Library/Audio/Plug-Ins/VST3"));
-                searchPaths.add (juce::File ("~/Library/Audio/Plug-Ins/VST3"));
+                searchPaths.addIfNotAlreadyThere (juce::File ("/Library/Audio/Plug-Ins/VST3"));
+                searchPaths.addIfNotAlreadyThere (juce::File ("~/Library/Audio/Plug-Ins/VST3"));
             }
             else if (fmt->getName().containsIgnoreCase ("VST"))
             {
-                searchPaths.add (juce::File ("/Library/Audio/Plug-Ins/VST"));
-                searchPaths.add (juce::File ("~/Library/Audio/Plug-Ins/VST"));
+                searchPaths.addIfNotAlreadyThere (juce::File ("/Library/Audio/Plug-Ins/VST"));
+                searchPaths.addIfNotAlreadyThere (juce::File ("~/Library/Audio/Plug-Ins/VST"));
             }
+           #endif
 
             auto files = fmt->searchPathsForPlugins (searchPaths, true, true);
             for (const auto& filePath : files)
@@ -391,6 +392,7 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
                     blacklistFile.appendText (filePath + "\n");
                     continue;
                 }
+
                 juce::OwnedArray<juce::PluginDescription> found;
                 knownPluginList.scanAndAddFile (filePath, true, found, *fmt);
             }
@@ -403,6 +405,7 @@ void PsychoAcousticRackProcessor::scanSystemPluginsAsync (std::function<void()> 
             onFinished();
     });
 }
+
 
 
 
