@@ -1,737 +1,900 @@
-#include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
 
-PsychoAcousticModuleAudioProcessor::PsychoAcousticModuleAudioProcessor()
-    : AudioProcessor (BusesProperties()
-                        .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+BlueLcdDisplay::BlueLcdDisplay()
 {
-    frozenCorrectionDb.fill (0.0f);
+    setOpaque (true);
+
+    presetBox.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff0b2747));
+    presetBox.setColour (juce::ComboBox::textColourId, juce::Colour (0xff9ad8ff));
+    presetBox.setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff235c9c));
+    presetBox.setColour (juce::ComboBox::arrowColourId, juce::Colour (0xff4db8ff));
+    addAndMakeVisible (presetBox);
+
+    saveBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff123c6e));
+    saveBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff9ad8ff));
+    addAndMakeVisible (saveBtn);
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout PsychoAcousticModuleAudioProcessor::createParameterLayout()
+void BlueLcdDisplay::paint (juce::Graphics& g)
 {
-    std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+    auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff07192e));
+    g.fillRoundedRectangle (b, 6.0f);
 
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod1_active", "Module 1 Active", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod2_active", "Module 2 Active", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod3_active", "Module 3 Active", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod4_active", "Module 4 Active", false));
+    g.setColour (juce::Colour (0xff1a4b84));
+    g.drawRoundedRectangle (b.reduced (1.0f), 6.0f, 1.5f);
 
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("pre_on",  "Preamp On", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mic_on",  "Mic Sim On", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("eq_on",   "Graphic EQ On", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("comp_on", "Compressor On", true));
+    auto textArea = getLocalBounds().reduced (10, 4).withTrimmedRight (215);
+    g.setColour (juce::Colour (0xff4db8ff));
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.5f, juce::Font::bold));
+    g.drawText (line1, textArea.removeFromTop (20), juce::Justification::centredLeft);
 
-    params.push_back (std::make_unique<juce::AudioParameterChoice> ("pre_model", "Preamp Model",
-        juce::StringArray { "Clean", "Neve 1073", "API 512c", "Avalon 737" }, 1));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("pre_drive", "Preamp Drive", 0.0f, 36.0f, 12.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("pre_out", "Preamp Output", -12.0f, 12.0f, 0.0f));
-    params.push_back (std::make_unique<juce::AudioParameterBool>  ("pre_autogain", "Preamp Auto-Gain", true));
+    g.setColour (juce::Colour (0xff9ad8ff));
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain));
+    g.drawText (line2, textArea.removeFromBottom (18), juce::Justification::centredLeft);
+}
 
-    params.push_back (std::make_unique<juce::AudioParameterChoice> ("mic_model", "Mic Model",
-        juce::StringArray { "Shure SM7B", "Neumann U 87 Ai", "AKG C414 XLII", "Sony C-800G", "Telefunken 251", "Coles 4038" }, 1));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("mic_match", "Mic Match %", 0.0f, 100.0f, 100.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("mic_prox",  "Mic Proximity", 0.0f, 100.0f, 25.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("mic_air",   "Mic Air", 0.0f, 100.0f, 35.0f));
+void BlueLcdDisplay::resized()
+{
+    auto rightZone = getLocalBounds().reduced (6, 12).removeFromRight (205);
+    saveBtn.setBounds (rightZone.removeFromRight (46));
+    rightZone.removeFromRight (4);
+    presetBox.setBounds (rightZone);
+}
 
-    params.push_back (std::make_unique<juce::AudioParameterChoice> ("eq_ms_mode", "EQ Channel Mode",
-        juce::StringArray { "STEREO", "MID", "SIDE" }, 0));
+void BigModuleButton::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (isSelected ? juce::Colour (0xff252934) : juce::Colour (0xff181a20));
+    g.fillRoundedRectangle (b, 8.0f);
 
-    auto addEqParams = [&params] (const juce::String& p)
+    g.setColour (isSelected ? accent : juce::Colour (0xff323746));
+    g.drawRoundedRectangle (b, 8.0f, isSelected ? 2.0f : 1.0f);
+
+    auto ledArea = juce::Rectangle<float> (b.getX() + 10.0f, b.getCentreY() - 5.0f, 10.0f, 10.0f);
+    g.setColour (isModuleOn ? accent : juce::Colour (0xff3a3f4d));
+    g.fillEllipse (ledArea);
+
+    g.setColour (isModuleOn ? juce::Colours::white : juce::Colour (0xff8890a4));
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawText (title, getLocalBounds().withTrimmedLeft (25).withTrimmedRight (4), juce::Justification::centredLeft);
+}
+
+GraphicEqView::GraphicEqView (PsychoAcousticModuleAudioProcessor& p) : processor (p)
+{
+    scopeData.fill (-100.0f);
+}
+
+juce::String GraphicEqView::getActivePrefix() const
+{
+    const int mode = static_cast<int> (processor.apvts.getRawParameterValue ("eq_ms_mode")->load());
+    return (mode == 2) ? "eqs_" : "eq_";
+}
+
+float GraphicEqView::freqToX (float freq) const
+{
+    const float norm = std::log (juce::jlimit (20.0f, 20000.0f, freq) / 20.0f) / std::log (1000.0f);
+    return norm * static_cast<float> (getWidth());
+}
+
+float GraphicEqView::xToFreq (float x) const
+{
+    const float norm = juce::jlimit (0.0f, 1.0f, x / static_cast<float> (juce::jmax (1, getWidth())));
+    return 20.0f * std::pow (1000.0f, norm);
+}
+
+float GraphicEqView::gainToY (float gain) const
+{
+    const float norm = 0.5f - (juce::jlimit (-15.0f, 15.0f, gain) / 30.0f);
+    return norm * static_cast<float> (getHeight());
+}
+
+float GraphicEqView::yToGain (float y) const
+{
+    const float norm = y / static_cast<float> (juce::jmax (1, getHeight()));
+    return juce::jlimit (-15.0f, 15.0f, (0.5f - norm) * 30.0f);
+}
+
+void GraphicEqView::drawNextFrameOfSpectrum()
+{
+    window.multiplyWithWindowingTable (processor.fftData.data(), PsychoAcousticModuleAudioProcessor::fftSize);
+    forwardFFT.performFrequencyOnlyForwardTransform (processor.fftData.data());
+
+    const float mindB = -90.0f;
+    const float maxdB = 0.0f;
+
+    for (size_t i = 0; i < scopeData.size(); ++i)
     {
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hpf_freq", p + "HPF Freq",
-            juce::NormalisableRange<float> (20.0f, 400.0f, 1.0f, 0.45f), 60.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "ls_freq",  p + "Low Shelf Freq",
-            juce::NormalisableRange<float> (30.0f, 300.0f, 1.0f, 0.5f), 100.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "ls_gain",  p + "Low Shelf Gain", -15.0f, 15.0f, 0.0f));
+        const float skewedX = 1.0f - std::exp (std::log (1.0f - static_cast<float> (i) / scopeData.size()) * 0.2f);
+        const int fftIdx = juce::jlimit (0, PsychoAcousticModuleAudioProcessor::fftSize / 2,
+            static_cast<int> (skewedX * (PsychoAcousticModuleAudioProcessor::fftSize * 0.5f)));
 
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "lm_freq",  p + "Low-Mid Freq",
-            juce::NormalisableRange<float> (150.0f, 1500.0f, 1.0f, 0.5f), 400.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "lm_gain",  p + "Low-Mid Gain", -15.0f, 15.0f, 0.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "lm_q",     p + "Low-Mid Q", 0.5f, 8.0f, 1.4f));
+        const float level = juce::jmap (
+            juce::jlimit (mindB, maxdB, juce::Decibels::gainToDecibels (processor.fftData[static_cast<size_t> (fftIdx)])
+                                        - juce::Decibels::gainToDecibels (static_cast<float> (PsychoAcousticModuleAudioProcessor::fftSize))),
+            mindB, maxdB, 0.0f, 1.0f);
 
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hm_freq",  p + "High-Mid Freq",
-            juce::NormalisableRange<float> (800.0f, 8000.0f, 1.0f, 0.5f), 2800.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hm_gain",  p + "High-Mid Gain", -15.0f, 15.0f, 0.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hm_q",     p + "High-Mid Q", 0.5f, 8.0f, 1.4f));
-
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hs_freq",  p + "High Shelf Freq",
-            juce::NormalisableRange<float> (3000.0f, 18000.0f, 1.0f, 0.5f), 9000.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hs_gain",  p + "High Shelf Gain", -15.0f, 15.0f, 0.0f));
-    };
-
-    addEqParams ("eq_");
-    addEqParams ("eqs_");
-
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_thresh", "Comp Threshold", -40.0f, 0.0f, -18.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_ratio",  "Comp Ratio", 1.0f, 20.0f, 4.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_attack", "Comp Attack", 0.5f, 100.0f, 10.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_rel",    "Comp Release", 10.0f, 500.0f, 90.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_knee",   "Comp Knee", 0.0f, 12.0f, 3.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_makeup", "Comp Makeup", 0.0f, 18.0f, 2.0f));
-
-    return { params.begin(), params.end() };
+        scopeData[i] = scopeData[i] * 0.7f + level * 0.3f;
+    }
+    repaint();
 }
 
-juce::File PsychoAcousticModuleAudioProcessor::getPresetsFolder() const
+void GraphicEqView::paint (juce::Graphics& g)
 {
-    auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile ("CustomAudio")
-                   .getChildFile ("PsychoAcousticModule")
-                   .getChildFile ("Presets");
-    if (! dir.exists())
-        dir.createDirectory();
-    return dir;
-}
+    auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff0f1216));
+    g.fillRoundedRectangle (b, 6.0f);
 
-juce::StringArray PsychoAcousticModuleAudioProcessor::getPresetList() const
-{
-    juce::StringArray list {
-        "01. Init (Studio Flat)",
-        "02. Radio Podcast (SM7B + Neve)",
-        "03. Pop Lead Vocal (U87 + Avalon)",
-        "04. Airy Modern Vocal (C414 + API)"
-    };
+    g.setColour (juce::Colour (0xff1f262e));
+    for (float f : { 50.0f, 100.0f, 250.0f, 500.0f, 1000.0f, 2500.0f, 5000.0f, 10000.0f })
+        g.drawVerticalLine (static_cast<int> (freqToX (f)), 0.0f, b.getHeight());
+    g.drawHorizontalLine (static_cast<int> (b.getCentreY()), 0.0f, b.getWidth());
 
-    auto files = getPresetsFolder().findChildFiles (juce::File::findFiles, false, "*.xml");
-    files.sort();
-    for (const auto& f : files)
-        list.add ("* " + f.getFileNameWithoutExtension());
-
-    return list;
-}
-
-void PsychoAcousticModuleAudioProcessor::loadPresetByIndex (int index)
-{
-    currentPresetIndex = index;
-    auto setVal = [this] (const juce::String& id, float rawVal)
+    juce::Path fftPath;
+    fftPath.startNewSubPath (0.0f, b.getHeight());
+    for (size_t i = 0; i < scopeData.size(); ++i)
     {
-        if (auto* p = apvts.getParameter (id))
-            p->setValueNotifyingHost (p->convertTo0to1 (rawVal));
-    };
+        const float x = (static_cast<float> (i) / static_cast<float> (scopeData.size() - 1)) * b.getWidth();
+        const float y = b.getHeight() * (1.0f - scopeData[i]);
+        fftPath.lineTo (x, y);
+    }
+    fftPath.lineTo (b.getWidth(), b.getHeight());
+    fftPath.closeSubPath();
+    g.setColour (juce::Colour (0x33a3e635));
+    g.fillPath (fftPath);
 
-    if (index < 4)
+    const auto p = getActivePrefix();
+    const float hpfF = processor.apvts.getRawParameterValue (p + "hpf_freq")->load();
+    const float lsF  = processor.apvts.getRawParameterValue (p + "ls_freq")->load();
+    const float lsG  = processor.apvts.getRawParameterValue (p + "ls_gain")->load();
+    const float lmF  = processor.apvts.getRawParameterValue (p + "lm_freq")->load();
+    const float lmG  = processor.apvts.getRawParameterValue (p + "lm_gain")->load();
+    const float lmQ  = processor.apvts.getRawParameterValue (p + "lm_q")->load();
+    const float hmF  = processor.apvts.getRawParameterValue (p + "hm_freq")->load();
+    const float hmG  = processor.apvts.getRawParameterValue (p + "hm_gain")->load();
+    const float hmQ  = processor.apvts.getRawParameterValue (p + "hm_q")->load();
+    const float hsF  = processor.apvts.getRawParameterValue (p + "hs_freq")->load();
+    const float hsG  = processor.apvts.getRawParameterValue (p + "hs_gain")->load();
+
+    juce::Path eqCurve;
+    for (int x = 0; x < getWidth(); x += 2)
     {
-        setVal ("pre_on", 1.0f); setVal ("mic_on", 1.0f); setVal ("eq_on", 1.0f); setVal ("comp_on", 1.0f);
-        setVal ("eq_ls_gain", 0.0f); setVal ("eq_lm_gain", 0.0f); setVal ("eq_hm_gain", 0.0f); setVal ("eq_hs_gain", 0.0f);
+        const float f = xToFreq (static_cast<float> (x));
+        float totalDb = 0.0f;
 
-        if (index == 0)
-        {
-            setVal ("pre_model", 0.0f); setVal ("pre_drive", 0.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 1.0f); setVal ("mic_prox", 0.0f); setVal ("mic_air", 0.0f);
-            setVal ("eq_hpf_freq", 40.0f);
-            setVal ("comp_thresh", -14.0f); setVal ("comp_ratio", 2.5f); setVal ("comp_makeup", 0.0f);
-        }
-        else if (index == 1)
-        {
-            setVal ("pre_model", 1.0f); setVal ("pre_drive", 18.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 0.0f); setVal ("mic_prox", 55.0f); setVal ("mic_air", 25.0f);
-            setVal ("eq_hpf_freq", 75.0f); setVal ("eq_lm_freq", 320.0f); setVal ("eq_lm_gain", -2.5f);
-            setVal ("comp_thresh", -20.0f); setVal ("comp_ratio", 4.5f); setVal ("comp_makeup", 3.5f);
-        }
-        else if (index == 2)
-        {
-            setVal ("pre_model", 3.0f); setVal ("pre_drive", 14.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 1.0f); setVal ("mic_prox", 20.0f); setVal ("mic_air", 45.0f);
-            setVal ("eq_hpf_freq", 85.0f); setVal ("eq_hm_freq", 3200.0f); setVal ("eq_hm_gain", 2.0f); setVal ("eq_hs_gain", 2.5f);
-            setVal ("comp_thresh", -18.0f); setVal ("comp_ratio", 4.0f); setVal ("comp_makeup", 3.0f);
-        }
-        else if (index == 3)
-        {
-            setVal ("pre_model", 2.0f); setVal ("pre_drive", 16.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 2.0f); setVal ("mic_prox", 15.0f); setVal ("mic_air", 65.0f);
-            setVal ("eq_hpf_freq", 95.0f); setVal ("eq_lm_freq", 280.0f); setVal ("eq_lm_gain", -3.0f); setVal ("eq_hs_gain", 3.5f);
-            setVal ("comp_thresh", -21.0f); setVal ("comp_ratio", 5.0f); setVal ("comp_makeup", 4.0f);
-        }
-        return;
+        if (f < hpfF)
+            totalDb -= 12.0f * std::log2 (hpfF / juce::jmax (15.0f, f));
+
+        totalDb += lsG / (1.0f + std::pow (f / lsF, 2.0f));
+        const float dLm = std::log2 (f / lmF) * lmQ;
+        totalDb += lmG * std::exp (-dLm * dLm * 2.0f);
+        const float dHm = std::log2 (f / hmF) * hmQ;
+        totalDb += hmG * std::exp (-dHm * dHm * 2.0f);
+        totalDb += hsG / (1.0f + std::pow (hsF / f, 2.0f));
+
+        const float y = gainToY (totalDb);
+        if (x == 0) eqCurve.startNewSubPath (static_cast<float> (x), y);
+        else        eqCurve.lineTo (static_cast<float> (x), y);
     }
 
-    auto files = getPresetsFolder().findChildFiles (juce::File::findFiles, false, "*.xml");
-    files.sort();
-    const int userIdx = index - 4;
-    if (juce::isPositiveAndBelow (userIdx, files.size()))
+    g.setColour (juce::Colour (0xffbef264));
+    g.strokePath (eqCurve, juce::PathStrokeType (2.0f));
+
+    const std::array<juce::Point<float>, 5> nodes {{
+        { freqToX (hpfF), gainToY (0.0f) },
+        { freqToX (lsF),  gainToY (lsG) },
+        { freqToX (lmF),  gainToY (lmG) },
+        { freqToX (hmF),  gainToY (hmG) },
+        { freqToX (hsF),  gainToY (hsG) }
+    }};
+
+    for (size_t i = 0; i < nodes.size(); ++i)
     {
-        if (auto xml = juce::XmlDocument::parse (files[userIdx]))
-        {
-            if (xml->hasTagName (apvts.state.getType()))
-            {
-                auto tree = juce::ValueTree::fromXml (*xml);
-                apvts.replaceState (tree);
-                const int savedLearn = tree.getProperty ("micLearnState", 0);
-                for (int i = 0; i < numCalibBands; ++i)
-                    frozenCorrectionDb[static_cast<size_t> (i)] = tree.getProperty ("frozenBand" + juce::String (i), 0.0f);
-                micLearnState.store (savedLearn == 2 ? 2 : 0);
-            }
-        }
+        g.setColour (static_cast<int> (i) == draggedBand ? juce::Colours::white : juce::Colour (0xffa3e635));
+        g.fillEllipse (nodes[i].x - 5.5f, nodes[i].y - 5.5f, 11.0f, 11.0f);
+        g.setColour (juce::Colours::black);
+        g.drawEllipse (nodes[i].x - 5.5f, nodes[i].y - 5.5f, 11.0f, 11.0f, 1.5f);
     }
+
+    g.setColour (juce::Colour (0xff323a46));
+    g.drawRoundedRectangle (b, 6.0f, 1.0f);
 }
 
-void PsychoAcousticModuleAudioProcessor::saveUserPreset (const juce::String& presetName)
+void GraphicEqView::mouseDown (const juce::MouseEvent& e)
 {
-    const auto cleanName = juce::File::createLegalFileName (presetName.trim());
-    if (cleanName.isEmpty())
-        return;
+    const auto p = getActivePrefix();
+    const std::array<juce::Point<float>, 5> nodes {{
+        { freqToX (processor.apvts.getRawParameterValue (p + "hpf_freq")->load()), gainToY (0.0f) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "ls_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "ls_gain")->load()) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "lm_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "lm_gain")->load()) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "hm_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "hm_gain")->load()) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "hs_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "hs_gain")->load()) }
+    }};
 
-    auto state = apvts.copyState();
-    state.setProperty ("micLearnState", micLearnState.load(), nullptr);
-    for (int i = 0; i < numCalibBands; ++i)
-        state.setProperty ("frozenBand" + juce::String (i), frozenCorrectionDb[static_cast<size_t> (i)], nullptr);
-
-    if (auto xml = state.createXml())
+    draggedBand = -1;
+    float bestDist = 18.0f;
+    for (int i = 0; i < 5; ++i)
     {
-Отлично, вот теперь видно ВСЕ 2 оставшиеся ошибки — они обе от случайной вставки моего русского текста в середину двух файлов!
-Смотри на скриншоты:
-1. В Source/PluginProcessor.cpp (начиная со строки 176):cpp
-176 | Отлично! Переходим к Шагу 3 из 5: Source/PluginProcessor.cpp.
-Используйте код с осторожностью.
-Туда при вставке случайно затесался мой русский текст прямо в середину файла!
-2. В Source/PluginEditor.cpp (начиная со строки 228):cpp
-228 | Переходим к финальному Шагу 5 из 5: Source/PluginEditor.cpp.
-Используйте код с осторожностью.
-Точно так же мой русский текст случайно попал в середину PluginEditor.cpp!
+        const float d = nodes[static_cast<size_t> (i)].getDistanceFrom (e.position);
+        if (d < bestDist)
+        {
+            bestDist = d;
+            draggedBand = i;
+        }
+    }
+    repaint();
+}
 
-Как исправить это чисто и без единой помарки
+void GraphicEqView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (draggedBand < 0) return;
+    const auto p = getActivePrefix();
+    const float newFreq = xToFreq (e.position.x);
+    const float newGain = yToGain (e.position.y);
 
-Нажми в правом верхнем углу окна с кодом кнопку Copy (значок двух листочков) — она копирует строго чистый C++ код без единого русского слова снаружи.
-Сначала почистим только один файл: Source/PluginProcessor.cpp:
-1. Открой Source/PluginProcessor.cpp на GitHub → карандаш (Edit).
-2. Выдели всё (Ctrl+A) и удали.
-3. Нажми значок Copy в правом верхнем углу блока кода ниже и вставь в файл.
+    auto setParam = [this] (const juce::String& id, float val)
+    {
+        if (auto* param = processor.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (val));
+    };
+
+Отлично! Теперь так же чисто заменяем последний файл — Source/PluginEditor.cpp.
+
+Что сделать прямо сейчас
+
+1. Открой на GitHub файл Source/PluginEditor.cpp и нажми карандаш (Edit).
+2. Выдели весь старый текст (Ctrl+A) и удали его.
+3. Нажми значок Copy (два листочка) в правом верхнем углу окна с кодом ниже и вставь в файл.
 4. Нажми Commit changes.
 cpp
-#include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cmath>
 
-PsychoAcousticModuleAudioProcessor::PsychoAcousticModuleAudioProcessor()
-    : AudioProcessor (BusesProperties()
-                        .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
+BlueLcdDisplay::BlueLcdDisplay()
 {
-    frozenCorrectionDb.fill (0.0f);
+    setOpaque (true);
+
+    presetBox.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff0b2747));
+    presetBox.setColour (juce::ComboBox::textColourId, juce::Colour (0xff9ad8ff));
+    presetBox.setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff235c9c));
+    presetBox.setColour (juce::ComboBox::arrowColourId, juce::Colour (0xff4db8ff));
+    addAndMakeVisible (presetBox);
+
+    saveBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff123c6e));
+    saveBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff9ad8ff));
+    addAndMakeVisible (saveBtn);
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout PsychoAcousticModuleAudioProcessor::createParameterLayout()
+void BlueLcdDisplay::paint (juce::Graphics& g)
 {
-    std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
+    auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff07192e));
+    g.fillRoundedRectangle (b, 6.0f);
 
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod1_active", "Module 1 Active", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod2_active", "Module 2 Active", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod3_active", "Module 3 Active", false));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mod4_active", "Module 4 Active", false));
+    g.setColour (juce::Colour (0xff1a4b84));
+    g.drawRoundedRectangle (b.reduced (1.0f), 6.0f, 1.5f);
 
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("pre_on",  "Preamp On", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("mic_on",  "Mic Sim On", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("eq_on",   "Graphic EQ On", true));
-    params.push_back (std::make_unique<juce::AudioParameterBool> ("comp_on", "Compressor On", true));
+    auto textArea = getLocalBounds().reduced (10, 4).withTrimmedRight (215);
+    g.setColour (juce::Colour (0xff4db8ff));
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.5f, juce::Font::bold));
+    g.drawText (line1, textArea.removeFromTop (20), juce::Justification::centredLeft);
 
-    params.push_back (std::make_unique<juce::AudioParameterChoice> ("pre_model", "Preamp Model",
-        juce::StringArray { "Clean", "Neve 1073", "API 512c", "Avalon 737" }, 1));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("pre_drive", "Preamp Drive", 0.0f, 36.0f, 12.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("pre_out", "Preamp Output", -12.0f, 12.0f, 0.0f));
-    params.push_back (std::make_unique<juce::AudioParameterBool>  ("pre_autogain", "Preamp Auto-Gain", true));
+    g.setColour (juce::Colour (0xff9ad8ff));
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain));
+    g.drawText (line2, textArea.removeFromBottom (18), juce::Justification::centredLeft);
+}
 
-    params.push_back (std::make_unique<juce::AudioParameterChoice> ("mic_model", "Mic Model",
-        juce::StringArray { "Shure SM7B", "Neumann U 87 Ai", "AKG C414 XLII", "Sony C-800G", "Telefunken 251", "Coles 4038" }, 1));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("mic_match", "Mic Match %", 0.0f, 100.0f, 100.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("mic_prox",  "Mic Proximity", 0.0f, 100.0f, 25.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("mic_air",   "Mic Air", 0.0f, 100.0f, 35.0f));
+void BlueLcdDisplay::resized()
+{
+    auto rightZone = getLocalBounds().reduced (6, 12).removeFromRight (205);
+    saveBtn.setBounds (rightZone.removeFromRight (46));
+    rightZone.removeFromRight (4);
+    presetBox.setBounds (rightZone);
+}
 
-    params.push_back (std::make_unique<juce::AudioParameterChoice> ("eq_ms_mode", "EQ Channel Mode",
-        juce::StringArray { "STEREO", "MID", "SIDE" }, 0));
+void BigModuleButton::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (isSelected ? juce::Colour (0xff252934) : juce::Colour (0xff181a20));
+    g.fillRoundedRectangle (b, 8.0f);
 
-    auto addEqParams = [&params] (const juce::String& p)
+    g.setColour (isSelected ? accent : juce::Colour (0xff323746));
+    g.drawRoundedRectangle (b, 8.0f, isSelected ? 2.0f : 1.0f);
+
+    auto ledArea = juce::Rectangle<float> (b.getX() + 10.0f, b.getCentreY() - 5.0f, 10.0f, 10.0f);
+    g.setColour (isModuleOn ? accent : juce::Colour (0xff3a3f4d));
+    g.fillEllipse (ledArea);
+
+    g.setColour (isModuleOn ? juce::Colours::white : juce::Colour (0xff8890a4));
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawText (title, getLocalBounds().withTrimmedLeft (25).withTrimmedRight (4), juce::Justification::centredLeft);
+}
+
+GraphicEqView::GraphicEqView (PsychoAcousticModuleAudioProcessor& p) : processor (p)
+{
+    scopeData.fill (-100.0f);
+}
+
+juce::String GraphicEqView::getActivePrefix() const
+{
+    const int mode = static_cast<int> (processor.apvts.getRawParameterValue ("eq_ms_mode")->load());
+    return (mode == 2) ? "eqs_" : "eq_";
+}
+
+float GraphicEqView::freqToX (float freq) const
+{
+    const float norm = std::log (juce::jlimit (20.0f, 20000.0f, freq) / 20.0f) / std::log (1000.0f);
+    return norm * static_cast<float> (getWidth());
+}
+
+float GraphicEqView::xToFreq (float x) const
+{
+    const float norm = juce::jlimit (0.0f, 1.0f, x / static_cast<float> (juce::jmax (1, getWidth())));
+    return 20.0f * std::pow (1000.0f, norm);
+}
+
+float GraphicEqView::gainToY (float gain) const
+{
+    const float norm = 0.5f - (juce::jlimit (-15.0f, 15.0f, gain) / 30.0f);
+    return norm * static_cast<float> (getHeight());
+}
+
+float GraphicEqView::yToGain (float y) const
+{
+    const float norm = y / static_cast<float> (juce::jmax (1, getHeight()));
+    return juce::jlimit (-15.0f, 15.0f, (0.5f - norm) * 30.0f);
+}
+
+void GraphicEqView::drawNextFrameOfSpectrum()
+{
+    window.multiplyWithWindowingTable (processor.fftData.data(), PsychoAcousticModuleAudioProcessor::fftSize);
+    forwardFFT.performFrequencyOnlyForwardTransform (processor.fftData.data());
+
+    const float mindB = -90.0f;
+    const float maxdB = 0.0f;
+
+    for (size_t i = 0; i < scopeData.size(); ++i)
     {
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hpf_freq", p + "HPF Freq",
-            juce::NormalisableRange<float> (20.0f, 400.0f, 1.0f, 0.45f), 60.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "ls_freq",  p + "Low Shelf Freq",
-            juce::NormalisableRange<float> (30.0f, 300.0f, 1.0f, 0.5f), 100.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "ls_gain",  p + "Low Shelf Gain", -15.0f, 15.0f, 0.0f));
+        const float skewedX = 1.0f - std::exp (std::log (1.0f - static_cast<float> (i) / scopeData.size()) * 0.2f);
+        const int fftIdx = juce::jlimit (0, PsychoAcousticModuleAudioProcessor::fftSize / 2,
+            static_cast<int> (skewedX * (PsychoAcousticModuleAudioProcessor::fftSize * 0.5f)));
 
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "lm_freq",  p + "Low-Mid Freq",
-            juce::NormalisableRange<float> (150.0f, 1500.0f, 1.0f, 0.5f), 400.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "lm_gain",  p + "Low-Mid Gain", -15.0f, 15.0f, 0.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "lm_q",     p + "Low-Mid Q", 0.5f, 8.0f, 1.4f));
+        const float level = juce::jmap (
+            juce::jlimit (mindB, maxdB, juce::Decibels::gainToDecibels (processor.fftData[static_cast<size_t> (fftIdx)])
+                                        - juce::Decibels::gainToDecibels (static_cast<float> (PsychoAcousticModuleAudioProcessor::fftSize))),
+            mindB, maxdB, 0.0f, 1.0f);
 
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hm_freq",  p + "High-Mid Freq",
-            juce::NormalisableRange<float> (800.0f, 8000.0f, 1.0f, 0.5f), 2800.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hm_gain",  p + "High-Mid Gain", -15.0f, 15.0f, 0.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hm_q",     p + "High-Mid Q", 0.5f, 8.0f, 1.4f));
-
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hs_freq",  p + "High Shelf Freq",
-            juce::NormalisableRange<float> (3000.0f, 18000.0f, 1.0f, 0.5f), 9000.0f));
-        params.push_back (std::make_unique<juce::AudioParameterFloat> (p + "hs_gain",  p + "High Shelf Gain", -15.0f, 15.0f, 0.0f));
-    };
-
-    addEqParams ("eq_");
-    addEqParams ("eqs_");
-
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_thresh", "Comp Threshold", -40.0f, 0.0f, -18.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_ratio",  "Comp Ratio", 1.0f, 20.0f, 4.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_attack", "Comp Attack", 0.5f, 100.0f, 10.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_rel",    "Comp Release", 10.0f, 500.0f, 90.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_knee",   "Comp Knee", 0.0f, 12.0f, 3.0f));
-    params.push_back (std::make_unique<juce::AudioParameterFloat> ("comp_makeup", "Comp Makeup", 0.0f, 18.0f, 2.0f));
-
-    return { params.begin(), params.end() };
+        scopeData[i] = scopeData[i] * 0.7f + level * 0.3f;
+    }
+    repaint();
 }
 
-juce::File PsychoAcousticModuleAudioProcessor::getPresetsFolder() const
+void GraphicEqView::paint (juce::Graphics& g)
 {
-    auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile ("CustomAudio")
-                   .getChildFile ("PsychoAcousticModule")
-                   .getChildFile ("Presets");
-    if (! dir.exists())
-        dir.createDirectory();
-    return dir;
-}
+    auto b = getLocalBounds().toFloat();
+    g.setColour (juce::Colour (0xff0f1216));
+    g.fillRoundedRectangle (b, 6.0f);
 
-juce::StringArray PsychoAcousticModuleAudioProcessor::getPresetList() const
-{
-    juce::StringArray list {
-        "01. Init (Studio Flat)",
-        "02. Radio Podcast (SM7B + Neve)",
-        "03. Pop Lead Vocal (U87 + Avalon)",
-        "04. Airy Modern Vocal (C414 + API)"
-    };
+    g.setColour (juce::Colour (0xff1f262e));
+    for (float f : { 50.0f, 100.0f, 250.0f, 500.0f, 1000.0f, 2500.0f, 5000.0f, 10000.0f })
+        g.drawVerticalLine (static_cast<int> (freqToX (f)), 0.0f, b.getHeight());
+    g.drawHorizontalLine (static_cast<int> (b.getCentreY()), 0.0f, b.getWidth());
 
-    auto files = getPresetsFolder().findChildFiles (juce::File::findFiles, false, "*.xml");
-    files.sort();
-    for (const auto& f : files)
-        list.add ("* " + f.getFileNameWithoutExtension());
-
-    return list;
-}
-
-void PsychoAcousticModuleAudioProcessor::loadPresetByIndex (int index)
-{
-    currentPresetIndex = index;
-    auto setVal = [this] (const juce::String& id, float rawVal)
+    juce::Path fftPath;
+    fftPath.startNewSubPath (0.0f, b.getHeight());
+    for (size_t i = 0; i < scopeData.size(); ++i)
     {
-        if (auto* p = apvts.getParameter (id))
-            p->setValueNotifyingHost (p->convertTo0to1 (rawVal));
-    };
+        const float x = (static_cast<float> (i) / static_cast<float> (scopeData.size() - 1)) * b.getWidth();
+        const float y = b.getHeight() * (1.0f - scopeData[i]);
+        fftPath.lineTo (x, y);
+    }
+    fftPath.lineTo (b.getWidth(), b.getHeight());
+    fftPath.closeSubPath();
+    g.setColour (juce::Colour (0x33a3e635));
+    g.fillPath (fftPath);
 
-    if (index < 4)
+    const auto p = getActivePrefix();
+    const float hpfF = processor.apvts.getRawParameterValue (p + "hpf_freq")->load();
+    const float lsF  = processor.apvts.getRawParameterValue (p + "ls_freq")->load();
+    const float lsG  = processor.apvts.getRawParameterValue (p + "ls_gain")->load();
+    const float lmF  = processor.apvts.getRawParameterValue (p + "lm_freq")->load();
+    const float lmG  = processor.apvts.getRawParameterValue (p + "lm_gain")->load();
+    const float lmQ  = processor.apvts.getRawParameterValue (p + "lm_q")->load();
+    const float hmF  = processor.apvts.getRawParameterValue (p + "hm_freq")->load();
+    const float hmG  = processor.apvts.getRawParameterValue (p + "hm_gain")->load();
+    const float hmQ  = processor.apvts.getRawParameterValue (p + "hm_q")->load();
+    const float hsF  = processor.apvts.getRawParameterValue (p + "hs_freq")->load();
+    const float hsG  = processor.apvts.getRawParameterValue (p + "hs_gain")->load();
+
+    juce::Path eqCurve;
+    for (int x = 0; x < getWidth(); x += 2)
     {
-        setVal ("pre_on", 1.0f); setVal ("mic_on", 1.0f); setVal ("eq_on", 1.0f); setVal ("comp_on", 1.0f);
-        setVal ("eq_ls_gain", 0.0f); setVal ("eq_lm_gain", 0.0f); setVal ("eq_hm_gain", 0.0f); setVal ("eq_hs_gain", 0.0f);
+        const float f = xToFreq (static_cast<float> (x));
+        float totalDb = 0.0f;
 
-        if (index == 0)
-        {
-            setVal ("pre_model", 0.0f); setVal ("pre_drive", 0.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 1.0f); setVal ("mic_prox", 0.0f); setVal ("mic_air", 0.0f);
-            setVal ("eq_hpf_freq", 40.0f);
-            setVal ("comp_thresh", -14.0f); setVal ("comp_ratio", 2.5f); setVal ("comp_makeup", 0.0f);
-        }
-        else if (index == 1)
-        {
-            setVal ("pre_model", 1.0f); setVal ("pre_drive", 18.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 0.0f); setVal ("mic_prox", 55.0f); setVal ("mic_air", 25.0f);
-            setVal ("eq_hpf_freq", 75.0f); setVal ("eq_lm_freq", 320.0f); setVal ("eq_lm_gain", -2.5f);
-            setVal ("comp_thresh", -20.0f); setVal ("comp_ratio", 4.5f); setVal ("comp_makeup", 3.5f);
-        }
-        else if (index == 2)
-        {
-            setVal ("pre_model", 3.0f); setVal ("pre_drive", 14.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 1.0f); setVal ("mic_prox", 20.0f); setVal ("mic_air", 45.0f);
-            setVal ("eq_hpf_freq", 85.0f); setVal ("eq_hm_freq", 3200.0f); setVal ("eq_hm_gain", 2.0f); setVal ("eq_hs_gain", 2.5f);
-            setVal ("comp_thresh", -18.0f); setVal ("comp_ratio", 4.0f); setVal ("comp_makeup", 3.0f);
-        }
-        else if (index == 3)
-        {
-            setVal ("pre_model", 2.0f); setVal ("pre_drive", 16.0f); setVal ("pre_out", 0.0f);
-            setVal ("mic_model", 2.0f); setVal ("mic_prox", 15.0f); setVal ("mic_air", 65.0f);
-            setVal ("eq_hpf_freq", 95.0f); setVal ("eq_lm_freq", 280.0f); setVal ("eq_lm_gain", -3.0f); setVal ("eq_hs_gain", 3.5f);
-            setVal ("comp_thresh", -21.0f); setVal ("comp_ratio", 5.0f); setVal ("comp_makeup", 4.0f);
-        }
-        return;
+        if (f < hpfF)
+            totalDb -= 12.0f * std::log2 (hpfF / juce::jmax (15.0f, f));
+
+        totalDb += lsG / (1.0f + std::pow (f / lsF, 2.0f));
+        const float dLm = std::log2 (f / lmF) * lmQ;
+        totalDb += lmG * std::exp (-dLm * dLm * 2.0f);
+        const float dHm = std::log2 (f / hmF) * hmQ;
+        totalDb += hmG * std::exp (-dHm * dHm * 2.0f);
+        totalDb += hsG / (1.0f + std::pow (hsF / f, 2.0f));
+
+        const float y = gainToY (totalDb);
+        if (x == 0) eqCurve.startNewSubPath (static_cast<float> (x), y);
+        else        eqCurve.lineTo (static_cast<float> (x), y);
     }
 
-    auto files = getPresetsFolder().findChildFiles (juce::File::findFiles, false, "*.xml");
-    files.sort();
-    const int userIdx = index - 4;
-    if (juce::isPositiveAndBelow (userIdx, files.size()))
+    g.setColour (juce::Colour (0xffbef264));
+    g.strokePath (eqCurve, juce::PathStrokeType (2.0f));
+
+    const std::array<juce::Point<float>, 5> nodes {{
+        { freqToX (hpfF), gainToY (0.0f) },
+        { freqToX (lsF),  gainToY (lsG) },
+        { freqToX (lmF),  gainToY (lmG) },
+        { freqToX (hmF),  gainToY (hmG) },
+        { freqToX (hsF),  gainToY (hsG) }
+    }};
+
+    for (size_t i = 0; i < nodes.size(); ++i)
     {
-        if (auto xml = juce::XmlDocument::parse (files[userIdx]))
-        {
-            if (xml->hasTagName (apvts.state.getType()))
-            {
-                auto tree = juce::ValueTree::fromXml (*xml);
-                apvts.replaceState (tree);
-                const int savedLearn = tree.getProperty ("micLearnState", 0);
-                for (int i = 0; i < numCalibBands; ++i)
-                    frozenCorrectionDb[static_cast<size_t> (i)] = tree.getProperty ("frozenBand" + juce::String (i), 0.0f);
-                micLearnState.store (savedLearn == 2 ? 2 : 0);
-            }
-        }
+        g.setColour (static_cast<int> (i) == draggedBand ? juce::Colours::white : juce::Colour (0xffa3e635));
+        g.fillEllipse (nodes[i].x - 5.5f, nodes[i].y - 5.5f, 11.0f, 11.0f);
+        g.setColour (juce::Colours::black);
+        g.drawEllipse (nodes[i].x - 5.5f, nodes[i].y - 5.5f, 11.0f, 11.0f, 1.5f);
     }
+
+    g.setColour (juce::Colour (0xff323a46));
+    g.drawRoundedRectangle (b, 6.0f, 1.0f);
 }
 
-void PsychoAcousticModuleAudioProcessor::saveUserPreset (const juce::String& presetName)
+void GraphicEqView::mouseDown (const juce::MouseEvent& e)
 {
-    const auto cleanName = juce::File::createLegalFileName (presetName.trim());
-    if (cleanName.isEmpty())
-        return;
+    const auto p = getActivePrefix();
+    const std::array<juce::Point<float>, 5> nodes {{
+        { freqToX (processor.apvts.getRawParameterValue (p + "hpf_freq")->load()), gainToY (0.0f) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "ls_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "ls_gain")->load()) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "lm_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "lm_gain")->load()) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "hm_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "hm_gain")->load()) },
+        { freqToX (processor.apvts.getRawParameterValue (p + "hs_freq")->load()),  gainToY (processor.apvts.getRawParameterValue (p + "hs_gain")->load()) }
+    }};
 
-    auto state = apvts.copyState();
-    state.setProperty ("micLearnState", micLearnState.load(), nullptr);
-    for (int i = 0; i < numCalibBands; ++i)
-        state.setProperty ("frozenBand" + juce::String (i), frozenCorrectionDb[static_cast<size_t> (i)], nullptr);
-
-    if (auto xml = state.createXml())
+    draggedBand = -1;
+    float bestDist = 18.0f;
+    for (int i = 0; i < 5; ++i)
     {
+        const float d = nodes[static_cast<size_t> (i)].getDistanceFrom (e.position);
+        if (d < bestDist)
+        {
+            bestDist = d;
+            draggedBand = i;
+        }
+    }
+    repaint();
+}
+
+void GraphicEqView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (draggedBand < 0) return;
+    const auto p = getActivePrefix();
+    const float newFreq = xToFreq (e.position.x);
+    const float newGain = yToGain (e.position.y);
+
+    auto setParam = [this] (const juce::String& id, float val)
+    {
+        if (auto* param = processor.apvts.getParameter (id))
+            param->setValueNotifyingHost (param->convertTo0to1 (val));
+    };
+
 Используйте код с осторожностью.
-auto targetFile = getPresetsFolder().getChildFile (cleanName + ".xml");
-xml->writeTo (targetFile);
-auto allPresets = getPresetList();
-const int foundIdx = allPresets.indexOf ("* " + cleanName);
-if (foundIdx >= 0)
-currentPresetIndex = foundIdx;
+if (draggedBand == 0)      setParam (p + "hpf_freq", newFreq);
+else if (draggedBand == 1) { setParam (p + "ls_freq", newFreq); setParam (p + "ls_gain", newGain); }
+else if (draggedBand == 2) { setParam (p + "lm_freq", newFreq); setParam (p + "lm_gain", newGain); }
+else if (draggedBand == 3) { setParam (p + "hm_freq", newFreq); setParam (p + "hm_gain", newGain); }
+else if (draggedBand == 4) { setParam (p + "hs_freq", newFreq); setParam (p + "hs_gain", newGain); }
+repaint();
+}
+void GraphicEqView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+const auto p = getActivePrefix();
+const float f = xToFreq (e.position.x);
+const juce::String qId = (f < 1000.0f) ? (p + "lm_q") : (p + "hm_q");
+if (auto* param = processor.apvts.getParameter (qId))
+{
+const float cur = processor.apvts.getRawParameterValue (qId)->load();
+param->setValueNotifyingHost (param->convertTo0to1 (juce::jlimit (0.5f, 8.0f, cur + wheel.deltaY * 1.5f)));
+repaint();
 }
 }
-void PsychoAcousticModuleAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void DigitalGrMeter::paint (juce::Graphics& g)
 {
-currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-learnSamplesTarget = static_cast (currentSampleRate * 3.0);
-juce::dsp::ProcessSpec spec;
-spec.sampleRate = currentSampleRate;
-spec.maximumBlockSize = static_castjuce::uint32 (samplesPerBlock);
-spec.numChannels = 2;
-preampLowFilter.prepare (spec);
-preampHighFilter.prepare (spec);
-for (size_t i = 0; i < numCalibBands; ++i)
-{
-deEqFilters[i].prepare (spec);
-probeFilters[i].prepare (spec);
-*probeFilters[i].state = *juce::dsp::IIR::Coefficients::makeBandPass (currentSampleRate, calibFreqs[i], 2.5f);
+auto b = getLocalBounds().toFloat();
+g.setColour (juce::Colour (0xff0e1310));
+g.fillRoundedRectangle (b, 5.0f);
+const float ratio = juce::jlimit (0.0f, 1.0f, grDb / 18.0f);
+const float fillW = (b.getWidth() - 4.0f) * ratio;
+g.setColour (juce::Colour (0xffa3e635));
+g.fillRoundedRectangle (b.getX() + 2.0f, b.getY() + 2.0f, fillW, b.getHeight() - 4.0f, 4.0f);
+g.setColour (juce::Colours::white);
+g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::bold));
+g.drawText ("GR: -" + juce::String (grDb, 1) + " dB", getLocalBounds(), juce::Justification::centred);
 }
-micBand1.prepare (spec);
-micBand2.prepare (spec);
-micBand3.prepare (spec);
-micProximityFilter.prepare (spec);
-micAirFilter.prepare (spec);
-auto prepEq = [&spec] (EqChannelChain& c)
+PsychoAcousticModuleAudioProcessorEditor::PsychoAcousticModuleAudioProcessorEditor (PsychoAcousticModuleAudioProcessor& p)
+: AudioProcessorEditor (&p), audioProcessor (p), graphicEqView (p)
 {
-c.hpf.prepare (spec);
-c.lowShelf.prepare (spec);
-c.lowMid.prepare (spec);
-c.highMid.prepare (spec);
-c.highShelf.prepare (spec);
+audioProcessor.editorIsOpen.store (true);
+const std::array<juce::String, 4> modTitles { "1. MIC / PRE", "2. GUITAR RIG", "3. MODULATION", "4. SPACE & CUT" };
+const std::array<juce::Colour, 4> modColors {
+juce::Colour (0xffbef264), juce::Colour (0xffff4757),
+juce::Colour (0xff2ed573), juce::Colour (0xff1e90ff)
 };
-prepEq (eqChainMain);
-prepEq (eqChainSide);
-compressor.prepare (spec);
-updateDeEqFilters (apvts.getRawParameterValue ("mic_match")->load());
+for (int i = 0; i < 4; ++i)
+{
+bigButtons[static_cast<size_t> (i)] = std::make_unique (i, modTitles[static_cast<size_t> (i)], modColors[static_cast<size_t> (i)]);
+auto* btn = bigButtons[static_cast<size_t> (i)].get();
+btn->onLeftClick = [this, i]
+{
+const juce::String paramId = "mod" + juce::String (i + 1) + "_active";
+if (auto* param = audioProcessor.apvts.getParameter (paramId))
+{
+const bool cur = audioProcessor.apvts.getRawParameterValue (paramId)->load() > 0.5f;
+param->setValueNotifyingHost (cur ? 0.0f : 1.0f);
 }
-void PsychoAcousticModuleAudioProcessor::releaseResources() {}
-bool PsychoAcousticModuleAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+updateLcdAndStates();
+};
+btn->onRightClick = [this, i]
 {
-if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
-&& layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
-return false;
-return layouts.getMainOutputChannelSet() == layouts.getMainInputChannelSet();
+selectedModule = i;
+module1Panel.setVisible (selectedModule == 0);
+placeholderLabel.setVisible (selectedModule != 0);
+placeholderLabel.setText ("MODULE " + juce::String (i + 1) + " — READY FOR STAGE " + juce::String (i + 1), juce::dontSendNotification);
+updateLcdAndStates();
+};
+addAndMakeVisible (btn);
 }
-void PsychoAcousticModuleAudioProcessor::startMicLearn()
+addAndMakeVisible (lcdDisplay);
+refreshPresetDropdown();
+lcdDisplay.presetBox.onChange = [this]
 {
-probeEnergySum.fill (1e-12);
-learnSamplesCollected = 0;
-micLearnProgress.store (0.0f);
-micLearnState.store (1);
+const int idx = lcdDisplay.presetBox.getSelectedItemIndex();
+if (idx >= 0)
+{
+audioProcessor.loadPresetByIndex (idx);
+graphicEqView.repaint();
+updateLcdAndStates();
 }
-void PsychoAcousticModuleAudioProcessor::resetMicLearn()
+};
+lcdDisplay.saveBtn.onClick = [this] { openSavePresetDialog(); };
+addAndMakeVisible (module1Panel);
+addChildComponent (placeholderLabel);
+placeholderLabel.setJustificationType (juce::Justification::centred);
+placeholderLabel.setColour (juce::Label::textColourId, juce::Colour (0xff8b92a5));
+auto setupPowerBtn = [this] (juce::TextButton& b, const juce::String& paramId, std::unique_ptr& att)
 {
-micLearnState.store (0);
-micLearnProgress.store (0.0f);
-frozenCorrectionDb.fill (0.0f);
-updateDeEqFilters (0.0f);
+b.setClickingTogglesState (true);
+b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffa3e635));
+b.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+b.onClick = [this] { updateLcdAndStates(); };
+module1Panel.addAndMakeVisible (b);
+att = std::make_unique (audioProcessor.apvts, paramId, b);
+};
+setupPowerBtn (prePowerBtn,  "pre_on",  prePowerAtt);
+setupPowerBtn (micPowerBtn,  "mic_on",  micPowerAtt);
+setupPowerBtn (eqPowerBtn,   "eq_on",   eqPowerAtt);
+setupPowerBtn (compPowerBtn, "comp_on", compPowerAtt);
+const std::array<juce::String, 4> preNames { "Clean", "Neve 1073", "API 512c", "Avalon 737" };
+for (int i = 0; i < 4; ++i)
+{
+auto& b = preampModelBtns[static_cast<size_t> (i)];
+b.setButtonText (preNames[static_cast<size_t> (i)]);
+b.onClick = [this, i]
+{
+if (auto* param = audioProcessor.apvts.getParameter ("pre_model"))
+param->setValueNotifyingHost (param->convertTo0to1 (static_cast (i)));
+updateLcdAndStates();
+};
+module1Panel.addAndMakeVisible (b);
 }
-void PsychoAcousticModuleAudioProcessor::updateDeEqFilters (float matchAmount)
+autoGainBtn.setClickingTogglesState (true);
+autoGainBtn.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffbef264));
+autoGainBtn.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+module1Panel.addAndMakeVisible (autoGainBtn);
+autoGainAtt = std::make_unique (audioProcessor.apvts, "pre_autogain", autoGainBtn);
+auto setupKnob = [this] (juce::Slider& s, juce::Label& l, const juce::String& text, const juce::String& id, std::unique_ptr& att)
 {
-const float scale = juce::jlimit (0.0f, 1.0f, matchAmount / 100.0f);
-for (size_t i = 0; i < numCalibBands; ++i)
+s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 58, 16);
+s.setColour (juce::Slider::rotarySliderFillColourId, juce::Colour (0xffa3e635));
+s.setColour (juce::Slider::thumbColourId, juce::Colour (0xffbef264));
+module1Panel.addAndMakeVisible (s);
+l.setText (text, juce::dontSendNotification);
+l.setJustificationType (juce::Justification::centred);
+l.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+l.setColour (juce::Label::textColourId, juce::Colour (0xff9aa3b8));
+module1Panel.addAndMakeVisible (l);
+att = std::make_unique (audioProcessor.apvts, id, s);
+};
+setupKnob (preDriveSlider, preDriveLabel, "DRIVE",  "pre_drive", preDriveAtt);
+setupKnob (preOutSlider,   preOutLabel,   "OUTPUT", "pre_out",   preOutAtt);
+micLearnBtn.onClick = [this] { audioProcessor.startMicLearn(); updateLcdAndStates(); };
+micResetBtn.onClick = [this] { audioProcessor.resetMicLearn(); updateLcdAndStates(); };
+module1Panel.addAndMakeVisible (micLearnBtn);
+module1Panel.addAndMakeVisible (micResetBtn);
+const std::array<juce::String, 6> micNames { "Shure SM7B", "Neumann U87", "AKG C414", "Sony C-800G", "Telefunken", "Coles 4038" };
+for (int i = 0; i < 6; ++i)
 {
-const float gainDb = juce::jlimit (-12.0f, 12.0f, frozenCorrectionDb[i] * scale);
-*deEqFilters[i].state = *juce::dsp::IIR::Coefficients::makePeakFilter (
-currentSampleRate, calibFreqs[i], 1.8f, juce::Decibels::decibelsToGain (gainDb));
+auto& b = micModelBtns[static_cast<size_t> (i)];
+b.setButtonText (micNames[static_cast<size_t> (i)]);
+b.onClick = [this, i]
+{
+if (auto* param = audioProcessor.apvts.getParameter ("mic_model"))
+param->setValueNotifyingHost (param->convertTo0to1 (static_cast (i)));
+updateLcdAndStates();
+};
+module1Panel.addAndMakeVisible (b);
 }
+setupKnob (micMatchSlider, micMatchLabel, "MATCH %",   "mic_match", micMatchAtt);
+setupKnob (micProxSlider,  micProxLabel,  "PROXIMITY", "mic_prox",  micProxAtt);
+setupKnob (micAirSlider,   micAirLabel,   "AIR",       "mic_air",   micAirAtt);
+const std::array<juce::String, 3> msNames { "STEREO", "MID", "SIDE" };
+for (int i = 0; i < 3; ++i)
+{
+auto& b = eqMsBtns[static_cast<size_t> (i)];
+b.setButtonText (msNames[static_cast<size_t> (i)]);
+b.onClick = [this, i]
+{
+if (auto* param = audioProcessor.apvts.getParameter ("eq_ms_mode"))
+param->setValueNotifyingHost (param->convertTo0to1 (static_cast (i)));
+graphicEqView.repaint();
+updateLcdAndStates();
+};
+module1Panel.addAndMakeVisible (b);
 }
-void PsychoAcousticModuleAudioProcessor::updateMicTargetFilters (int modelIdx, float proxPct, float airPct)
-{
-struct MicCurve { float f1, g1, q1, f2, g2, q2, f3, g3, q3; };
-static constexpr std::array<MicCurve, 6> curves {{
-{ 180.0f,  2.5f, 1.1f,  3500.0f,  2.0f, 1.5f, 11000.0f, -2.5f, 0.9f },
-{ 220.0f, -1.0f, 1.2f,  6500.0f,  3.2f, 1.6f, 12000.0f,  1.5f, 0.8f },
-{ 250.0f, -1.8f, 1.3f,  5000.0f,  2.2f, 1.4f, 12500.0f,  4.2f, 0.8f },
-{ 110.0f,  2.2f, 0.9f,  4200.0f,  1.8f, 1.5f, 14000.0f,  4.8f, 0.7f },
-{ 160.0f,  1.8f, 1.0f,  3200.0f,  2.4f, 1.3f,  9500.0f,  2.0f, 0.9f },
-{ 140.0f,  3.2f, 0.9f,  3800.0f, -2.2f, 1.2f, 10000.0f, -5.5f, 0.7f }
-}};
-const auto& c = curves[static_cast<size_t> (juce::jlimit (0, 5, modelIdx))];
-*micBand1.state = *juce::dsp::IIR::Coefficients::makePeakFilter (currentSampleRate, c.f1, c.q1, juce::Decibels::decibelsToGain (c.g1));
-*micBand2.state = *juce::dsp::IIR::Coefficients::makePeakFilter (currentSampleRate, c.f2, c.q2, juce::Decibels::decibelsToGain (c.g2));
-*micBand3.state = *juce::dsp::IIR::Coefficients::makePeakFilter (currentSampleRate, c.f3, c.q3, juce::Decibels::decibelsToGain (c.g3));
-const float proxGain = (proxPct / 100.0f) * 6.5f;
-const float airGain  = (airPct  / 100.0f) * 7.5f;
-*micProximityFilter.state = *juce::dsp::IIR::Coefficients::makeLowShelf  (currentSampleRate, 140.0f,   0.75f, juce::Decibels::decibelsToGain (proxGain));
-*micAirFilter.state       = *juce::dsp::IIR::Coefficients::makeHighShelf (currentSampleRate, 11500.0f, 0.75f, juce::Decibels::decibelsToGain (airGain));
+module1Panel.addAndMakeVisible (graphicEqView);
+module1Panel.addAndMakeVisible (grMeter);
+setupKnob (compThreshSlider, compThreshLbl, "THRESH",  "comp_thresh", compThreshAtt);
+setupKnob (compRatioSlider,  compRatioLbl,  "RATIO",   "comp_ratio",  compRatioAtt);
+setupKnob (compAttackSlider, compAttackLbl, "ATTACK",  "comp_attack", compAttackAtt);
+setupKnob (compRelSlider,    compRelLbl,    "RELEASE", "comp_rel",    compRelAtt);
+setupKnob (compKneeSlider,   compKneeLbl,   "KNEE",    "comp_knee",   compKneeAtt);
+setupKnob (compMakeupSlider, compMakeupLbl, "MAKEUP",  "comp_makeup", compMakeupAtt);
+setSize (1120, 500);
+updateLcdAndStates();
+startTimerHz (24);
 }
-void PsychoAcousticModuleAudioProcessor::updateEqChain (EqChannelChain& chain, const juce::String& p)
+PsychoAcousticModuleAudioProcessorEditor::~PsychoAcousticModuleAudioProcessorEditor()
 {
-const float hpfF = apvts.getRawParameterValue (p + "hpf_freq")->load();
-const float lsF  = apvts.getRawParameterValue (p + "ls_freq")->load();
-const float lsG  = apvts.getRawParameterValue (p + "ls_gain")->load();
-const float lmF  = apvts.getRawParameterValue (p + "lm_freq")->load();
-const float lmG  = apvts.getRawParameterValue (p + "lm_gain")->load();
-const float lmQ  = apvts.getRawParameterValue (p + "lm_q")->load();
-const float hmF  = apvts.getRawParameterValue (p + "hm_freq")->load();
-const float hmG  = apvts.getRawParameterValue (p + "hm_gain")->load();
-const float hmQ  = apvts.getRawParameterValue (p + "hm_q")->load();
-const float hsF  = apvts.getRawParameterValue (p + "hs_freq")->load();
-const float hsG  = apvts.getRawParameterValue (p + "hs_gain")->load();
-*chain.hpf.state       = *juce::dsp::IIR::Coefficients::makeHighPass  (currentSampleRate, hpfF, 0.707f);
-*chain.lowShelf.state  = *juce::dsp::IIR::Coefficients::makeLowShelf  (currentSampleRate, lsF,  0.75f, juce::Decibels::decibelsToGain (lsG));
-*chain.lowMid.state    = *juce::dsp::IIR::Coefficients::makePeakFilter(currentSampleRate, lmF,  lmQ,   juce::Decibels::decibelsToGain (lmG));
-*chain.highMid.state   = *juce::dsp::IIR::Coefficients::makePeakFilter(currentSampleRate, hmF,  hmQ,   juce::Decibels::decibelsToGain (hmG));
-*chain.highShelf.state = *juce::dsp::IIR::Coefficients::makeHighShelf (currentSampleRate, hsF,  0.75f, juce::Decibels::decibelsToGain (hsG));
+stopTimer();
+audioProcessor.editorIsOpen.store (false);
 }
-void PsychoAcousticModuleAudioProcessor::pushNextSampleIntoFifo (float sample) noexcept
+void PsychoAcousticModuleAudioProcessorEditor::refreshPresetDropdown()
 {
-if (fifoIndex == fftSize)
-{
-if (! nextFFTBlockReady.load())
-{
-std::fill (fftData.begin(), fftData.end(), 0.0f);
-std::copy (fifo.begin(), fifo.end(), fftData.begin());
-nextFFTBlockReady.store (true);
+lcdDisplay.presetBox.clear (juce::dontSendNotification);
+const auto list = audioProcessor.getPresetList();
+for (int i = 0; i < list.size(); ++i)
+lcdDisplay.presetBox.addItem (list[i], i + 1);
+const int cur = juce::jlimit (0, juce::jmax (0, list.size() - 1), audioProcessor.getCurrentPresetIndex());
+lcdDisplay.presetBox.setSelectedItemIndex (cur, juce::dontSendNotification);
 }
-fifoIndex = 0;
+void PsychoAcousticModuleAudioProcessorEditor::openSavePresetDialog()
+{
+auto* aw = new juce::AlertWindow ("Save Preset", "Enter preset name:", juce::MessageBoxIconType::NoIcon);
+aw->addTextEditor ("presetName", "My Vocal Chain", "Name:");
+aw->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+aw->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+aw->enterModalState (true, juce::ModalCallbackFunction::create ([this, aw] (int result)
+{
+std::unique_ptrjuce::AlertWindow cleaner (aw);
+if (result == 1)
+{
+const auto name = aw->getTextEditorContents ("presetName");
+audioProcessor.saveUserPreset (name);
+refreshPresetDropdown();
 }
-fifo[static_cast<size_t> (fifoIndex++)] = sample;
+}), true);
 }
-void PsychoAcousticModuleAudioProcessor::processBlock (juce::AudioBuffer& buffer, juce::MidiBuffer&)
+void PsychoAcousticModuleAudioProcessorEditor::timerCallback()
 {
-juce::ScopedNoDenormals noDenormals;
-const int numChannels = buffer.getNumChannels();
-const int numSamples  = buffer.getNumSamples();
-if (numChannels == 0 || numSamples == 0)
-return;
-if (! (apvts.getRawParameterValue ("mod1_active")->load() > 0.5f))
+if (selectedModule == 0)
 {
-currentGRdB.store (0.0f);
-return;
+if (audioProcessor.nextFFTBlockReady.load())
+{
+graphicEqView.drawNextFrameOfSpectrum();
+audioProcessor.nextFFTBlockReady.store (false);
 }
-juce::dsp::AudioBlock block (buffer);
-juce::dsp::ProcessContextReplacing context (block);
-if (apvts.getRawParameterValue ("pre_on")->load() > 0.5f)
+grMeter.setGrDb (audioProcessor.getCompressorGR());
+if (audioProcessor.isMicLearning())
 {
-const int model      = static_cast (apvts.getRawParameterValue ("pre_model")->load());
-const float driveDb  = apvts.getRawParameterValue ("pre_drive")->load();
-const float outDb    = apvts.getRawParameterValue ("pre_out")->load();
-const bool autoGain  = apvts.getRawParameterValue ("pre_autogain")->load() > 0.5f;
-const float driveLin = juce::Decibels::decibelsToGain (driveDb);
-const float autoComp = autoGain ? (1.0f / std::sqrt (driveLin)) : 1.0f;
-const float outLin   = juce::Decibels::decibelsToGain (outDb) * autoComp;
-if (model == 1)
-{
-*preampLowFilter.state  = *juce::dsp::IIR::Coefficients::makeLowShelf  (currentSampleRate, 85.0f,    0.7f, juce::Decibels::decibelsToGain (1.8f));
-*preampHighFilter.state = *juce::dsp::IIR::Coefficients::makeHighShelf (currentSampleRate, 15000.0f, 0.7f, juce::Decibels::decibelsToGain (-1.2f));
+const int pct = static_cast (audioProcessor.getMicLearnProgress() * 100.0f);
+micLearnBtn.setButtonText ("LISTEN " + juce::String (pct) + "%");
 }
-else if (model == 2)
+else if (audioProcessor.isMicFrozen())
 {
-*preampLowFilter.state  = *juce::dsp::IIR::Coefficients::makePeakFilter(currentSampleRate, 120.0f,   1.1f, juce::Decibels::decibelsToGain (1.2f));
-*preampHighFilter.state = *juce::dsp::IIR::Coefficients::makePeakFilter(currentSampleRate, 3200.0f,  1.2f, juce::Decibels::decibelsToGain (1.8f));
+if (micLearnBtn.getButtonText() != "FROZEN *")
+{
+micLearnBtn.setButtonText ("FROZEN *");
+updateLcdAndStates();
 }
-else if (model == 3)
-{
-*preampLowFilter.state  = *juce::dsp::IIR::Coefficients::makeLowShelf  (currentSampleRate, 70.0f,    0.7f, juce::Decibels::decibelsToGain (1.5f));
-*preampHighFilter.state = *juce::dsp::IIR::Coefficients::makeHighShelf (currentSampleRate, 11000.0f, 0.7f, juce::Decibels::decibelsToGain (2.2f));
-}
-for (int ch = 0; ch < numChannels; ++ch)
-{
-auto* data = buffer.getWritePointer (ch);
-for (int i = 0; i < numSamples; ++i)
-{
-float x = data[i] * driveLin;
-if (model == 1)      x = std::tanh (x + 0.12f * x * x) - 0.08f * x * x;
-else if (model == 2) x = (2.0f / juce::MathConstants::pi) * std::atan (x * 1.35f);
-else if (model == 3) x = std::tanh (x * 0.85f) + 0.14f * (x * x) / (1.0f + std::abs (x));
-data[i] = x * outLin;
-}
-}
-if (model > 0)
-{
-preampLowFilter.process (context);
-preampHighFilter.process (context);
-}
-}
-if (apvts.getRawParameterValue ("mic_on")->load() > 0.5f)
-{
-if (micLearnState.load() == 1)
-{
-juce::AudioBuffer tempBuf (1, numSamples);
-for (size_t b = 0; b < numCalibBands; ++b)
-{
-tempBuf.copyFrom (0, 0, buffer, 0, 0, numSamples);
-juce::dsp::AudioBlock tBlock (tempBuf);
-juce::dsp::ProcessContextReplacing tCtx (tBlock);
-probeFilters[b].process (tCtx);
-const auto* pData = tempBuf.getReadPointer (0);
-double sumSq = 0.0;
-for (int i = 0; i < numSamples; ++i)
-sumSq += static_cast (pData[i]) * static_cast (pData[i]);
-probeEnergySum[b] += sumSq;
-}
-learnSamplesCollected += numSamples;
-micLearnProgress.store (juce::jlimit (0.0f, 1.0f,
-static_cast (learnSamplesCollected) / static_cast (learnSamplesTarget)));
-if (learnSamplesCollected >= learnSamplesTarget)
-{
-static constexpr std::array<float, numCalibBands> targetSlopeDb { 4.5f, 2.0f, 0.0f, -2.5f, -4.5f, -6.5f };
-std::array<float, numCalibBands> measuredDb {};
-for (size_t b = 0; b < numCalibBands; ++b)
-{
-const double rms = std::sqrt (probeEnergySum[b] / static_cast (learnSamplesCollected));
-measuredDb[b] = static_cast (20.0 * std::log10 (rms + 1e-9));
-}
-const float refOffset = measuredDb[2] - targetSlopeDb[2];
-for (size_t b = 0; b < numCalibBands; ++b)
-{
-const float diff = (measuredDb[b] - refOffset) - targetSlopeDb[b];
-frozenCorrectionDb[b] = juce::jlimit (-10.0f, 10.0f, -diff * 0.85f);
-}
-micLearnState.store (2);
-}
-}
-if (micLearnState.load() == 2)
-{
-updateDeEqFilters (apvts.getRawParameterValue ("mic_match")->load());
-for (size_t b = 0; b < numCalibBands; ++b)
-deEqFilters[b].process (context);
-}
-const int micModel  = static_cast (apvts.getRawParameterValue ("mic_model")->load());
-const float proxPct = apvts.getRawParameterValue ("mic_prox")->load();
-const float airPct  = apvts.getRawParameterValue ("mic_air")->load();
-updateMicTargetFilters (micModel, proxPct, airPct);
-micBand1.process (context);
-micBand2.process (context);
-micBand3.process (context);
-micProximityFilter.process (context);
-micAirFilter.process (context);
-}
-if (apvts.getRawParameterValue ("eq_on")->load() > 0.5f)
-{
-const int msMode = static_cast (apvts.getRawParameterValue ("eq_ms_mode")->load());
-updateEqChain (eqChainMain, "eq_");
-updateEqChain (eqChainSide, "eqs_");
-if (msMode == 0 || numChannels < 2)
-{
-eqChainMain.hpf.process (context);
-eqChainMain.lowShelf.process (context);
-eqChainMain.lowMid.process (context);
-eqChainMain.highMid.process (context);
-eqChainMain.highShelf.process (context);
 }
 else
 {
-auto* L = buffer.getWritePointer (0);
-auto* R = buffer.getWritePointer (1);
-for (int i = 0; i < numSamples; ++i)
+if (micLearnBtn.getButtonText() != "LEARN (3s)")
+micLearnBtn.setButtonText ("LEARN (3s)");
+}
+}
+}
+void PsychoAcousticModuleAudioProcessorEditor::updateLcdAndStates()
 {
-const float mid  = 0.5f * (L[i] + R[i]);
-const float side = 0.5f * (L[i] - R[i]);
-L[i] = mid;
-R[i] = side;
-}
-auto midBlock = block.getSingleChannelBlock (0);
-juce::dsp::ProcessContextReplacing midCtx (midBlock);
-eqChainMain.hpf.process (midCtx);
-eqChainMain.lowShelf.process (midCtx);
-eqChainMain.lowMid.process (midCtx);
-eqChainMain.highMid.process (midCtx);
-eqChainMain.highShelf.process (midCtx);
-auto sideBlock = block.getSingleChannelBlock (1);
-juce::dsp::ProcessContextReplacing sideCtx (sideBlock);
-eqChainSide.hpf.process (sideCtx);
-eqChainSide.lowShelf.process (sideCtx);
-eqChainSide.lowMid.process (sideCtx);
-eqChainSide.highMid.process (sideCtx);
-eqChainSide.highShelf.process (sideCtx);
-for (int i = 0; i < numSamples; ++i)
+const std::array<juce::String, 4> modNames { "1. MIC / PRE", "2. GUITAR RIG", "3. MODULATION", "4. SPACE & CUT" };
+for (int i = 0; i < 4; ++i)
 {
-const float mid  = L[i];
-const float side = R[i];
-L[i] = mid + side;
-R[i] = mid - side;
+const bool isOn = audioProcessor.apvts.getRawParameterValue ("mod" + juce::String (i + 1) + "_active")->load() > 0.5f;
+bigButtons[static_cast<size_t> (i)]->setModuleActive (isOn);
+bigButtons[static_cast<size_t> (i)]->setModuleSelected (i == selectedModule);
 }
-}
-}
-if (editorIsOpen.load())
+const int preIdx = static_cast (audioProcessor.apvts.getRawParameterValue ("pre_model")->load());
+for (int i = 0; i < 4; ++i)
 {
-const auto* ch0 = buffer.getReadPointer (0);
-for (int i = 0; i < numSamples; ++i)
-pushNextSampleIntoFifo (ch0[i]);
+preampModelBtns[static_cast<size_t> (i)].setColour (juce::TextButton::buttonColourId,
+i == preIdx ? juce::Colour (0xffa3e635) : juce::Colour (0xff232732));
+preampModelBtns[static_cast<size_t> (i)].setColour (juce::TextButton::textColourOffId,
+i == preIdx ? juce::Colours::black : juce::Colours::white);
 }
-if (apvts.getRawParameterValue ("comp_on")->load() > 0.5f)
+const int micIdx = static_cast (audioProcessor.apvts.getRawParameterValue ("mic_model")->load());
+for (int i = 0; i < 6; ++i)
 {
-const float thresh = apvts.getRawParameterValue ("comp_thresh")->load();
-const float ratio  = apvts.getRawParameterValue ("comp_ratio")->load();
-const float attack = apvts.getRawParameterValue ("comp_attack")->load();
-const float rel    = apvts.getRawParameterValue ("comp_rel")->load();
-const float makeup = apvts.getRawParameterValue ("comp_makeup")->load();
-compressor.setThreshold (thresh);
-compressor.setRatio (ratio);
-compressor.setAttack (attack);
-compressor.setRelease (rel);
-const float inLevel = buffer.getMagnitude (0, 0, numSamples);
-compressor.process (context);
-const float outLevel = buffer.getMagnitude (0, 0, numSamples);
-const float gr = (inLevel > 1e-5f && outLevel < inLevel)
-? juce::Decibels::gainToDecibels (inLevel / outLevel) : 0.0f;
-currentGRdB.store (juce::jlimit (0.0f, 24.0f, gr));
-buffer.applyGain (juce::Decibels::decibelsToGain (makeup));
+micModelBtns[static_cast<size_t> (i)].setColour (juce::TextButton::buttonColourId,
+i == micIdx ? juce::Colour (0xffa3e635) : juce::Colour (0xff232732));
+micModelBtns[static_cast<size_t> (i)].setColour (juce::TextButton::textColourOffId,
+i == micIdx ? juce::Colours::black : juce::Colours::white);
+}
+const int msIdx = static_cast (audioProcessor.apvts.getRawParameterValue ("eq_ms_mode")->load());
+for (int i = 0; i < 3; ++i)
+{
+eqMsBtns[static_cast<size_t> (i)].setColour (juce::TextButton::buttonColourId,
+i == msIdx ? juce::Colour (0xffbef264) : juce::Colour (0xff232732));
+eqMsBtns[static_cast<size_t> (i)].setColour (juce::TextButton::textColourOffId,
+i == msIdx ? juce::Colours::black : juce::Colours::white);
+}
+const bool selActive = audioProcessor.apvts.getRawParameterValue ("mod" + juce::String (selectedModule + 1) + "_active")->load() > 0.5f;
+const juce::String line1 = "[" + modNames[static_cast<size_t> (selectedModule)] + "] : " + (selActive ? "ACTIVE" : "BYPASSED");
+juce::String line2;
+if (selectedModule == 0)
+{
+const bool pOn = audioProcessor.apvts.getRawParameterValue ("pre_on")->load() > 0.5f;
+const bool mOn = audioProcessor.apvts.getRawParameterValue ("mic_on")->load() > 0.5f;
+const bool eOn = audioProcessor.apvts.getRawParameterValue ("eq_on")->load() > 0.5f;
+const bool cOn = audioProcessor.apvts.getRawParameterValue ("comp_on")->load() > 0.5f;
+const juce::String frz = audioProcessor.isMicFrozen() ? " [FRZ]" : "";
+line2 = "PRE:" + juce::String (pOn ? "ON" : "OFF")
++ " | MIC:" + juce::String (mOn ? "ON" : "OFF") + frz
++ " | EQ:" + juce::String (eOn ? "ON" : "OFF")
++ " | COMP:" + juce::String (cOn ? "ON" : "OFF");
 }
 else
 {
-currentGRdB.store (0.0f);
+line2 = "L-CLICK: BYPASS  |  R-CLICK: OPEN UI";
 }
+lcdDisplay.setStatusText (line1, line2);
+repaint();
 }
-void PsychoAcousticModuleAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+void PsychoAcousticModuleAudioProcessorEditor::paint (juce::Graphics& g)
 {
-auto state = apvts.copyState();
-state.setProperty ("micLearnState", micLearnState.load(), nullptr);
-for (int i = 0; i < numCalibBands; ++i)
-state.setProperty ("frozenBand" + juce::String (i), frozenCorrectionDb[static_cast<size_t> (i)], nullptr);
-std::unique_ptrjuce::XmlElement xml (state.createXml());
-copyXmlToBinary (*xml, destData);
-}
-void PsychoAcousticModuleAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+g.fillAll (juce::Colour (0xff121419));
+if (selectedModule == 0)
 {
-std::unique_ptrjuce::XmlElement xmlState (getXmlFromBinary (data, sizeInBytes));
-if (xmlState != nullptr && xmlState->hasTagName (apvts.state.getType()))
+auto area = module1Panel.getBounds().toFloat();
+const float colW = (area.getWidth() - 30.0f) / 4.0f;
+const std::array<juce::String, 4> titles { "1. PREAMP", "2. MIC EMULATION", "3. GRAPHIC EQ + FFT", "4. DIGITAL COMP" };
+for (int i = 0; i < 4; ++i)
 {
-auto tree = juce::ValueTree::fromXml (*xmlState);
-apvts.replaceState (tree);
-const int savedLearn = tree.getProperty ("micLearnState", 0);
-for (int i = 0; i < numCalibBands; ++i)
-frozenCorrectionDb[static_cast<size_t> (i)] = tree.getProperty ("frozenBand" + juce::String (i), 0.0f);
-micLearnState.store (savedLearn == 2 ? 2 : 0);
-if (savedLearn == 2)
-updateDeEqFilters (apvts.getRawParameterValue ("mic_match")->load());
+juce::Rectangle card (area.getX() + i * (colW + 10.0f), area.getY(), colW, area.getHeight());
+g.setColour (juce::Colour (0xff1b1e26));
+g.fillRoundedRectangle (card, 8.0f);
+g.setColour (juce::Colour (0xff2e3442));
+g.drawRoundedRectangle (card, 8.0f, 1.0f);
+g.setColour (juce::Colour (0xffbef264));
+g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+g.drawText (titles[static_cast<size_t> (i)], card.reduced (12, 8).removeFromTop (22), juce::Justification::centredLeft);
 }
 }
-juce::AudioProcessorEditor* PsychoAcousticModuleAudioProcessor::createEditor()
-{
-return new PsychoAcousticModuleAudioProcessorEditor (*this);
 }
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+void PsychoAcousticModuleAudioProcessorEditor::resized()
 {
-return new PsychoAcousticModuleAudioProcessor();
+auto topBar = getLocalBounds().reduced (12, 10).removeFromTop (54);
+const int btnW = 152;
+for (int i = 0; i < 4; ++i)
+{
+bigButtons[static_cast<size_t> (i)]->setBounds (topBar.removeFromLeft (btnW));
+topBar.removeFromLeft (6);
+}
+lcdDisplay.setBounds (topBar);
+auto body = getLocalBounds().reduced (12, 6).withTrimmedTop (64);
+module1Panel.setBounds (body);
+placeholderLabel.setBounds (body);
+const int colW = (body.getWidth() - 30) / 4;
+auto getCard = [colW, &body] (int idx)
+{
+return juce::Rectangle (idx * (colW + 10), 0, colW, body.getHeight()).reduced (10, 8);
+};
+{
+auto c = getCard (0);
+prePowerBtn.setBounds (c.removeFromTop (22).removeFromRight (44));
+c.removeFromTop (10);
+auto grid = c.removeFromTop (64);
+for (int i = 0; i < 4; ++i)
+{
+auto cell = juce::Rectangle ((i % 2) * (grid.getWidth() / 2), grid.getY() + (i / 2) * 32, grid.getWidth() / 2, 28).reduced (2);
+preampModelBtns[static_cast<size_t> (i)].setBounds (cell);
+}
+c.removeFromTop (10);
+autoGainBtn.setBounds (c.removeFromTop (26));
+c.removeFromTop (16);
+auto knobs = c.removeFromTop (115);
+auto k1 = knobs.removeFromLeft (knobs.getWidth() / 2);
+preDriveLabel.setBounds (k1.removeFromTop (16));
+preDriveSlider.setBounds (k1);
+preOutLabel.setBounds (knobs.removeFromTop (16));
+preOutSlider.setBounds (knobs);
+}
+{
+auto c = getCard (1);
+micPowerBtn.setBounds (c.removeFromTop (22).removeFromRight (44));
+c.removeFromTop (8);
+auto learnRow = c.removeFromTop (26);
+micResetBtn.setBounds (learnRow.removeFromRight (30));
+learnRow.removeFromRight (4);
+micLearnBtn.setBounds (learnRow);
+c.removeFromTop (8);
+auto grid = c.removeFromTop (84);
+for (int i = 0; i < 6; ++i)
+{
+auto cell = juce::Rectangle ((i % 2) * (grid.getWidth() / 2), grid.getY() + (i / 2) * 28, grid.getWidth() / 2, 25).reduced (2);
+micModelBtns[static_cast<size_t> (i)].setBounds (cell);
+}
+c.removeFromTop (10);
+auto knobs = c.removeFromTop (105);
+const int kw = knobs.getWidth() / 3;
+auto k1 = knobs.removeFromLeft (kw);
+micMatchLabel.setBounds (k1.removeFromTop (15));
+micMatchSlider.setBounds (k1);
+auto k2 = knobs.removeFromLeft (kw);
+micProxLabel.setBounds (k2.removeFromTop (15));
+micProxSlider.setBounds (k2);
+micAirLabel.setBounds (knobs.removeFromTop (15));
+micAirSlider.setBounds (knobs);
+}
+{
+auto c = getCard (2);
+eqPowerBtn.setBounds (c.removeFromTop (22).removeFromRight (44));
+c.removeFromTop (8);
+auto msRow = c.removeFromTop (24);
+const int mw = msRow.getWidth() / 3;
+for (int i = 0; i < 3; ++i)
+eqMsBtns[static_cast<size_t> (i)].setBounds (msRow.removeFromLeft (mw).reduced (2, 0));
+c.removeFromTop (8);
+graphicEqView.setBounds (c);
+}
+{
+auto c = getCard (3);
+compPowerBtn.setBounds (c.removeFromTop (22).removeFromRight (44));
+c.removeFromTop (8);
+grMeter.setBounds (c.removeFromTop (24));
+c.removeFromTop (12);
+auto row1 = c.removeFromTop (105);
+const int w1 = row1.getWidth() / 3;
+auto c1 = row1.removeFromLeft (w1); compThreshLbl.setBounds (c1.removeFromTop (15)); compThreshSlider.setBounds (c1);
+auto c2 = row1.removeFromLeft (w1); compRatioLbl.setBounds  (c2.removeFromTop (15)); compRatioSlider.setBounds  (c2);
+compAttackLbl.setBounds (row1.removeFromTop (15)); compAttackSlider.setBounds (row1);
+c.removeFromTop (10);
+auto row2 = c.removeFromTop (105);
+auto c4 = row2.removeFromLeft (w1); compRelLbl.setBounds    (c4.removeFromTop (15)); compRelSlider.setBounds    (c4);
+auto c5 = row2.removeFromLeft (w1); compKneeLbl.setBounds   (c5.removeFromTop (15)); compKneeSlider.setBounds   (c5);
+compMakeupLbl.setBounds (row2.removeFromTop (15)); compMakeupSlider.setBounds (row2);
+}
 }
 
 
