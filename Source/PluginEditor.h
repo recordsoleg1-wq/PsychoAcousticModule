@@ -1,107 +1,163 @@
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
-#include <juce_dsp/juce_dsp.h>
+#include "PluginProcessor.h"
+#include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
-#include <atomic>
 
-class PsychoAcousticModuleAudioProcessor : public juce::AudioProcessor
+// Статическое синее LCD-табло со встроенным выпадающим меню пресетов и кнопкой SAVE
+class BlueLcdDisplay : public juce::Component
 {
 public:
-    PsychoAcousticModuleAudioProcessor();
-    ~PsychoAcousticModuleAudioProcessor() override = default;
+    BlueLcdDisplay();
+    void setStatusText (const juce::String& topLine, const juce::String& bottomLine)
+    {
+        line1 = topLine;
+        line2 = bottomLine;
+        repaint();
+    }
 
-    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override;
-    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
-    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    juce::ComboBox presetBox;
+    juce::TextButton saveBtn { "SAVE" };
 
-    juce::AudioProcessorEditor* createEditor() override;
-    bool hasEditor() const override { return true; }
-
-    const juce::String getName() const override { return JucePlugin_Name; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-    bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
-
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-
-    void getStateInformation (juce::MemoryBlock& destData) override;
-    void setStateInformation (const void* data, int sizeInBytes) override;
-
-    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    juce::AudioProcessorValueTreeState apvts;
-
-    // --- Менеджер пресетов для синего LCD-табло ---
-    juce::StringArray getPresetList() const;
-    void loadPresetByIndex (int index);
-    void saveUserPreset (const juce::String& presetName);
-    int getCurrentPresetIndex() const noexcept { return currentPresetIndex; }
-
-    // --- Auto-DeEQ (LEARN / FREEZE) API ---
-    void startMicLearn();
-    void resetMicLearn();
-    bool isMicLearning() const noexcept { return micLearnState.load() == 1; }
-    bool isMicFrozen() const noexcept   { return micLearnState.load() == 2; }
-    float getMicLearnProgress() const noexcept { return micLearnProgress.load(); }
-
-    // --- Индикаторы для UI (GR и FFT) ---
-    float getCompressorGR() const noexcept { return currentGRdB.load(); }
-
-    static constexpr int fftOrder = 9; // 512 точек (сверхлёгкий для i5)
-    static constexpr int fftSize  = 1 << fftOrder;
-    std::atomic<bool> editorIsOpen { false };
-    std::atomic<bool> nextFFTBlockReady { false };
-    std::array<float, fftSize * 2> fftData {};
+    void paint (juce::Graphics& g) override;
+    void resized() override;
 
 private:
-    double currentSampleRate = 44100.0;
-    int currentPresetIndex = 0;
-    juce::File getPresetsFolder() const;
+    juce::String line1 { "[1. MIC / PRE] : ACTIVE" };
+    juce::String line2 { "PRE: ON | MIC: ON | EQ: ON | COMP: ON" };
+};
 
-    // 1. Preamp фильтры
-    using IIRFilter = juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>;
-    IIRFilter preampLowFilter, preampHighFilter;
+// Большая кнопка модуля (ЛКМ = Вкл/Выкл модуля, ПКМ = Открыть окно модуля)
+class BigModuleButton : public juce::Component
+{
+public:
+    BigModuleButton (int idx, const juce::String& labelText, juce::Colour accentCol)
+        : index (idx), title (labelText), accent (accentCol) {}
 
-    // 2. Auto-DeEQ (6 полос калибровки + 6 измерительных полосовых фильтров)
-    static constexpr int numCalibBands = 6;
-    static constexpr std::array<float, numCalibBands> calibFreqs { 120.0f, 300.0f, 800.0f, 2500.0f, 5000.0f, 10000.0f };
-    std::array<IIRFilter, numCalibBands> deEqFilters;
-    std::array<IIRFilter, numCalibBands> probeFilters;
-    std::array<double, numCalibBands> probeEnergySum {};
-    std::array<float, numCalibBands> frozenCorrectionDb {};
-    std::atomic<int> micLearnState { 0 }; // 0 = Off, 1 = Learning, 2 = Frozen
-    std::atomic<float> micLearnProgress { 0.0f };
-    int learnSamplesCollected = 0;
-    int learnSamplesTarget = 132300;
-    void updateDeEqFilters (float matchAmount);
+    std::function<void()> onLeftClick;
+    std::function<void()> onRightClick;
 
-    // 3. Target Mic Emulation фильтры (3 полосы + Proximity + Air)
-    IIRFilter micBand1, micBand2, micBand3;
-    IIRFilter micProximityFilter, micAirFilter;
-    void updateMicTargetFilters (int modelIdx, float proxPct, float airPct);
+    void setModuleActive (bool active) { isModuleOn = active; repaint(); }
+    void setModuleSelected (bool sel)  { isSelected = sel; repaint(); }
 
-    // 4. Graphic EQ (независимые цепочки для Stereo/Mid и Side)
-    struct EqChannelChain
+    void mouseDown (const juce::MouseEvent& e) override
     {
-        IIRFilter hpf, lowShelf, lowMid, highMid, highShelf;
-    };
-    EqChannelChain eqChainMain, eqChainSide;
-    void updateEqChain (EqChannelChain& chain, const juce::String& prefix);
+        if (e.mods.isPopupMenu() || e.mods.isRightButtonDown())
+        {
+            if (onRightClick) onRightClick();
+        }
+        else
+        {
+            if (onLeftClick) onLeftClick();
+        }
+    }
 
-    // 5. Digital Compressor
-    juce::dsp::Compressor<float> compressor;
-    std::atomic<float> currentGRdB { 0.0f };
+    void paint (juce::Graphics& g) override;
 
-    // FIFO для FFT-анализатора (работает только когда открыто окно UI)
-    std::array<float, fftSize> fifo {};
-    int fifoIndex = 0;
-    void pushNextSampleIntoFifo (float sample) noexcept;
+private:
+    int index;
+    juce::String title;
+    juce::Colour accent;
+    bool isModuleOn = false;
+    bool isSelected = false;
+};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsychoAcousticModuleAudioProcessor)
+// Графический EQ с перетаскиваемыми точками, колесом мыши (Q) и живым FFT
+class GraphicEqView : public juce::Component
+{
+public:
+    explicit GraphicEqView (PsychoAcousticModuleAudioProcessor& p);
+    void paint (juce::Graphics& g) override;
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseUp (const juce::MouseEvent&) override { draggedBand = -1; }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
+
+    void drawNextFrameOfSpectrum();
+
+private:
+    PsychoAcousticModuleAudioProcessor& processor;
+    juce::dsp::FFT forwardFFT { PsychoAcousticModuleAudioProcessor::fftOrder };
+    juce::dsp::WindowingFunction<float> window { PsychoAcousticModuleAudioProcessor::fftSize, juce::dsp::WindowingFunction<float>::hann };
+    std::array<float, 256> scopeData {};
+
+    int draggedBand = -1;
+    juce::String getActivePrefix() const;
+    float freqToX (float freq) const;
+    float xToFreq (float x) const;
+    float gainToY (float gain) const;
+    float yToGain (float y) const;
+};
+
+// Цифровой жёлто-зелёный индикатор Gain Reduction компрессора
+class DigitalGrMeter : public juce::Component
+{
+public:
+    void setGrDb (float gr) { grDb = gr; repaint(); }
+    void paint (juce::Graphics& g) override;
+
+private:
+    float grDb = 0.0f;
+};
+
+// Главный редактор плагина
+class PsychoAcousticModuleAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                                 private juce::Timer
+{
+public:
+    explicit PsychoAcousticModuleAudioProcessorEditor (PsychoAcousticModuleAudioProcessor&);
+    ~PsychoAcousticModuleAudioProcessorEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+    void updateLcdAndStates();
+    void refreshPresetDropdown();
+    void openSavePresetDialog();
+
+    PsychoAcousticModuleAudioProcessor& audioProcessor;
+    int selectedModule = 0;
+
+    // Верхняя панель: 4 большие кнопки + синее LCD-табло с пресетами
+    std::array<std::unique_ptr<BigModuleButton>, 4> bigButtons;
+    BlueLcdDisplay lcdDisplay;
+
+    // Контейнер Кнопки 1 (MIC / PRE) и заглушки для 2, 3, 4
+    juce::Component module1Panel;
+    juce::Label placeholderLabel;
+
+    // Кнопки питания 4 суб-блоков
+    juce::TextButton prePowerBtn  { "ON" }, micPowerBtn { "ON" }, eqPowerBtn { "ON" }, compPowerBtn { "ON" };
+    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
+    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
+    std::unique_ptr<ButtonAttachment> prePowerAtt, micPowerAtt, eqPowerAtt, compPowerAtt;
+
+    // 1.1 Preamp
+    std::array<juce::TextButton, 4> preampModelBtns;
+    juce::TextButton autoGainBtn { "AUTO-GAIN" };
+    std::unique_ptr<ButtonAttachment> autoGainAtt;
+    juce::Slider preDriveSlider, preOutSlider;
+    juce::Label preDriveLabel, preOutLabel;
+    std::unique_ptr<SliderAttachment> preDriveAtt, preOutAtt;
+
+    // 1.2 Mic Emulation + LEARN / FREEZE
+    juce::TextButton micLearnBtn { "LEARN (3s)" }, micResetBtn { "X" };
+    std::array<juce::TextButton, 6> micModelBtns;
+    juce::Slider micMatchSlider, micProxSlider, micAirSlider;
+    juce::Label micMatchLabel, micProxLabel, micAirLabel;
+    std::unique_ptr<SliderAttachment> micMatchAtt, micProxAtt, micAirAtt;
+
+    // 1.3 Graphic EQ + M/S
+    std::array<juce::TextButton, 3> eqMsBtns;
+    GraphicEqView graphicEqView;
+
+    // 1.4 Digital Compressor (жёлто-зелёная подсветка)
+    DigitalGrMeter grMeter;
+    juce::Slider compThreshSlider, compRatioSlider, compAttackSlider, compRelSlider, compKneeSlider, compMakeupSlider;
+    juce::Label compThreshLbl, compRatioLbl, compAttackLbl, compRelLbl, compKneeLbl, compMakeupLbl;
+    std::unique_ptr<SliderAttachment> compThreshAtt, compRatioAtt, compAttackAtt, compRelAtt, compKneeAtt, compMakeupAtt;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsychoAcousticModuleAudioProcessorEditor)
 };
