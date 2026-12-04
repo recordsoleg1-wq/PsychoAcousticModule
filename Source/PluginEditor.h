@@ -1,156 +1,107 @@
 #pragma once
-#include <JuceHeader.h>
-#include "PluginProcessor.h"
 
-// Кастомный LookAndFeel в стиле 6-й версии с золотыми рамками (#c59b3c)
-class PsychoGoldLookAndFeel : public juce::LookAndFeel_V4
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+#include <array>
+#include <atomic>
+
+class PsychoAcousticModuleAudioProcessor : public juce::AudioProcessor
 {
 public:
-    PsychoGoldLookAndFeel();
+    PsychoAcousticModuleAudioProcessor();
+    ~PsychoAcousticModuleAudioProcessor() override = default;
 
-    // Главная ручка SIZE: треугольник слоновой кости на круглом основании,
-    // черная насечка на клюве, симметричный вылет хвоста и клюва за круг
-    void drawSizeTriangleKnob (juce::Graphics& g, int x, int y, int width, int height,
-                               float sliderPosProportional, float rotaryStartAngle, float rotaryEndAngle);
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
-    // Обычные винтажные ручки INPUT / OUTPUT в золотой рамке
-    void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                           float sliderPosProportional, float rotaryStartAngle, float rotaryEndAngle,
-                           juce::Slider& slider) override;
-};
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
 
-// Стрелочный зеленый VU-метр в золотой рамке
-class VintageVuMeter : public juce::Component
-{
-public:
-    VintageVuMeter (const juce::String& subtitleText);
-    void setLevelDb (float newDb);
-    void paint (juce::Graphics& g) override;
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    juce::AudioProcessorValueTreeState apvts;
+
+    // --- Менеджер пресетов для синего LCD-табло ---
+    juce::StringArray getPresetList() const;
+    void loadPresetByIndex (int index);
+    void saveUserPreset (const juce::String& presetName);
+    int getCurrentPresetIndex() const noexcept { return currentPresetIndex; }
+
+    // --- Auto-DeEQ (LEARN / FREEZE) API ---
+    void startMicLearn();
+    void resetMicLearn();
+    bool isMicLearning() const noexcept { return micLearnState.load() == 1; }
+    bool isMicFrozen() const noexcept   { return micLearnState.load() == 2; }
+    float getMicLearnProgress() const noexcept { return micLearnProgress.load(); }
+
+    // --- Индикаторы для UI (GR и FFT) ---
+    float getCompressorGR() const noexcept { return currentGRdB.load(); }
+
+    static constexpr int fftOrder = 9; // 512 точек (сверхлёгкий для i5)
+    static constexpr int fftSize  = 1 << fftOrder;
+    std::atomic<bool> editorIsOpen { false };
+    std::atomic<bool> nextFFTBlockReady { false };
+    std::array<float, fftSize * 2> fftData {};
 
 private:
-    juce::String subtitle;
-    float currentDb = -20.0f;
-};
+    double currentSampleRate = 44100.0;
+    int currentPresetIndex = 0;
+    juce::File getPresetsFolder() const;
 
-// Всплывающее окно на 3 сторонних плагина для выбранной кнопки (MIC / GTR / MOD / REV)
-class SectionSlotsOverlay : public juce::Component
-{
-public:
-    SectionSlotsOverlay (PsychoAcousticRackProcessor& proc, int secIndex,
-                         const juce::String& secTitle, std::function<void()> onStateChanged);
+    // 1. Preamp фильтры
+    using IIRFilter = juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>;
+    IIRFilter preampLowFilter, preampHighFilter;
 
-    void paint (juce::Graphics& g) override;
-    void resized() override;
+    // 2. Auto-DeEQ (6 полос калибровки + 6 измерительных полосовых фильтров)
+    static constexpr int numCalibBands = 6;
+    static constexpr std::array<float, numCalibBands> calibFreqs { 120.0f, 300.0f, 800.0f, 2500.0f, 5000.0f, 10000.0f };
+    std::array<IIRFilter, numCalibBands> deEqFilters;
+    std::array<IIRFilter, numCalibBands> probeFilters;
+    std::array<double, numCalibBands> probeEnergySum {};
+    std::array<float, numCalibBands> frozenCorrectionDb {};
+    std::atomic<int> micLearnState { 0 }; // 0 = Off, 1 = Learning, 2 = Frozen
+    std::atomic<float> micLearnProgress { 0.0f };
+    int learnSamplesCollected = 0;
+    int learnSamplesTarget = 132300;
+    void updateDeEqFilters (float matchAmount);
 
-private:
-    PsychoAcousticRackProcessor& processor;
-    int sectionIndex;
-    juce::String title;
-    std::function<void()> onChangeCallback;
+    // 3. Target Mic Emulation фильтры (3 полосы + Proximity + Air)
+    IIRFilter micBand1, micBand2, micBand3;
+    IIRFilter micProximityFilter, micAirFilter;
+    void updateMicTargetFilters (int modelIdx, float proxPct, float airPct);
 
-    struct SlotRow
+    // 4. Graphic EQ (независимые цепочки для Stereo/Mid и Side)
+    struct EqChannelChain
     {
-        juce::Label slotBadge;
-        juce::TextButton selectPluginBtn;
-        juce::TextButton openGuiBtn { "UI" };
-        juce::TextButton bypassBtn  { "BYPASS" };
-        juce::TextButton deleteBtn  { "DEL" };
+        IIRFilter hpf, lowShelf, lowMid, highMid, highShelf;
     };
+    EqChannelChain eqChainMain, eqChainSide;
+    void updateEqChain (EqChannelChain& chain, const juce::String& prefix);
 
-    SlotRow rows[3];
-    juce::TextButton scanBtn  { "SCAN AU / VST" };
-    juce::TextButton closeBtn { "CLOSE [X]" };
+    // 5. Digital Compressor
+    juce::dsp::Compressor<float> compressor;
+    std::atomic<float> currentGRdB { 0.0f };
 
-    std::vector<std::unique_ptr<juce::DocumentWindow>> openPluginWindows;
+    // FIFO для FFT-анализатора (работает только когда открыто окно UI)
+    std::array<float, fftSize> fifo {};
+    int fifoIndex = 0;
+    void pushNextSampleIntoFifo (float sample) noexcept;
 
-    void refreshRows();
-    void showPluginChooserMenu (int slotIndex);
-    void openPluginNativeWindow (int slotIndex);
-};
-
-// Главный редактор плагина (1120 x 500, 3U Rack)
-class PsychoAcousticRackEditor : public juce::AudioProcessorEditor,
-                                 private juce::Timer
-{
-public:
-    PsychoAcousticRackEditor (PsychoAcousticRackProcessor&);
-    ~PsychoAcousticRackEditor() override;
-
-    void paint (juce::Graphics&) override;
-    void resized() override;
-    void mouseDown (const juce::MouseEvent& e) override;
-
-private:
-    PsychoAcousticRackProcessor& audioProcessor;
-    PsychoGoldLookAndFeel goldLnf;
-
-    // 4 кнопки секций (левый клик = Bypass секции, правый клик = окно на 3 плагина)
-    class SectionButton : public juce::Component
-    {
-    public:
-        SectionButton (const juce::String& name, bool alignRightSide,
-                       std::function<void()> onLeft, std::function<void()> onRight);
-        void paint (juce::Graphics& g) override;
-        void mouseDown (const juce::MouseEvent& e) override;
-
-        bool isActive = true;
-        int activePluginsCount = 0;
-
-    private:
-        juce::String sectionName;
-        bool alignRight;
-        std::function<void()> leftClickCb;
-        std::function<void()> rightClickCb;
-    };
-
-    std::unique_ptr<SectionButton> sectionBtns[4];
-    juce::Rectangle<int> lcdCellBounds[4];
-
-    // Панель пресетов внутри синего табло
-    juce::ComboBox presetBox;
-    juce::TextButton prevPresetBtn { "< PREV" };
-    juce::TextButton nextPresetBtn { "NEXT >" };
-    juce::TextButton savePresetBtn { "SAVE PRESET..." };
-
-    // Главная ручка SIZE
-    class SizeKnobSlider : public juce::Slider
-    {
-    public:
-        SizeKnobSlider (PsychoGoldLookAndFeel& lnf) : customLnf (lnf)
-        {
-            setSliderStyle (juce::Slider::RotaryVerticalDrag);
-            setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        }
-        void paint (juce::Graphics& g) override
-        {
-            const float norm = (float) valueToProportionOfLength (getValue());
-            customLnf.drawSizeTriangleKnob (g, 0, 0, getWidth(), getHeight(), norm,
-                                            juce::MathConstants<float>::pi * 1.25f,
-                                            juce::MathConstants<float>::pi * 2.75f);
-        }
-    private:
-        PsychoGoldLookAndFeel& customLnf;
-    };
-
-    SizeKnobSlider sizeKnob { goldLnf };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment;
-
-    // Нижняя секция: INPUT / VU IN / AUTO-GAIN / VU OUT / OUTPUT
-    juce::Slider inputKnob, outputKnob;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inAttachment, outAttachment;
-
-    VintageVuMeter vuIn  { "INPUT LEVEL" };
-    VintageVuMeter vuOut { "OUTPUT LEVEL" };
-
-    juce::ToggleButton autoGainBtn { "Auto-Gain" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAttachment;
-
-    std::unique_ptr<SectionSlotsOverlay> activeOverlay;
-
-    void openSectionOverlay (int sectionIndex);
-    void refreshPresetList();
-    void promptSavePreset();
-    void timerCallback() override;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsychoAcousticRackEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PsychoAcousticModuleAudioProcessor)
 };
