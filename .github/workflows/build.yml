@@ -2,7 +2,7 @@ name: Build El Capitan Plugin
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, lite-v6 ]
   workflow_dispatch:
 
 jobs:
